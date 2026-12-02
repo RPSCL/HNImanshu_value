@@ -1496,6 +1496,7 @@ table.chk-t td small.chk-why{white-space:normal;line-height:1.35;margin-top:3px;
 .exr .ex-msnow b.o,.chk-ms b.o{color:#e07a5f}.exr .ex-msnow b.i,.chk-ms b.i{color:var(--good)}
 .chk-ms{margin:10px 0;padding:8px 12px;border:1px solid var(--line);border-radius:10px}
 .chk-ms.o{border-color:#e07a5f}
+.chk-t .chk-buy{display:inline-flex;margin-top:4px;height:24px;padding:0 10px;font-size:11px}
 .chk-h .chk-cp{margin-left:auto;height:24px;padding:0 9px;font-size:11px;text-transform:none;letter-spacing:0}
 table.chk-t td.r,table.chk-t th.r{text-align:right;white-space:nowrap}
 table.chk-t .up{color:var(--good)} table.chk-t .dn{color:var(--bad)}
@@ -2998,6 +2999,7 @@ function filterBox(o, rerender) {
     + (o.extra ? `<button type="button" class="btn ghost" data-tog="extra">${o.extra.label} <span class="car">▾</span></button>` : '')
     + (custom && src ? `<button type="button" class="btn ghost" data-upd title="Keep these filters in your screen “${esc(src.n)}”">Save to “${esc(src.n)}”</button>` : '')
     + (custom ? `<button type="button" class="btn ghost save-on" data-saveas title="Keep these filters for good as one of your screens (${US_MAX} at most)">Save as new</button>` : '')
+    + ((activeU || src) ? `<button type="button" class="btn ghost danger" data-usdel title="Delete your screen “${esc((activeU || src).n)}” from your account">Delete “${esc((activeU || src).n)}”</button>` : '')
     + `<button type="button" class="btn ghost" data-reset title="Back to this screen's default${o.memory ? ' (Deep value)' : ''}">Reset to default</button>`
     + `<button type="button" class="btn ghost done" data-close>Done</button></span></div>`
     + (o.extra ? `<div class="fpanel" data-panel="extra"></div>` : '')
@@ -3043,6 +3045,12 @@ function filterBox(o, rerender) {
   }));
   $('[data-reset]', f).addEventListener('click', () => { FL[key] = Object.assign({}, base); delete FSN[key]; commit(); rerender(); });
   const sa = $('[data-saveas]', f); if (sa) sa.addEventListener('click', () => saveScreenDlg(key, Object.assign({}, st), rerender));
+  const dl = $('[data-usdel]', f); if (dl) dl.addEventListener('click', () => {
+    const u = activeU || src; if (!u || !confirm(`Delete your screen “${u.n}”? It is removed from your account (every device).`)) return;
+    FF.us = (FF.us || []).filter(x => x !== u);
+    if (FF.pbv === 'u:' + u.n && u.k === 'vf') delete FF.pbv; if (FF.pbm === 'u:' + u.n && u.k === 'momf') delete FF.pbm;
+    delete FSN[key]; FL[key] = Object.assign({}, base); ffSave(); commit(); rerender(); toast(`Deleted your screen “${u.n}”`);
+  });
   const up = $('[data-upd]', f); if (up) up.addEventListener('click', () => {
     src.st = Object.assign({}, st); src.at = Date.now(); ffSave(); commit(); rerender(); toast(`Saved to your screen “${src.n}”`);
   });
@@ -3562,8 +3570,14 @@ function allView() {
 
 /* ---------- MOMENTUM: stocks by price momentum, strongest first. Default: momentum 70+ and nothing else;
    the Filters button has every Value-screen filter (off) plus Max momentum. ---------- */
-const MOM_DEF = Object.assign({}, AF_DEF, {minMom:70, maxMom:'', maxCirc:5});
-const momMain = st => vfMain(st) + fNum(st,'maxMom','Max momentum',{min:0,max:100,step:5});
+/* sk / sd / sn: how Portfolio Builder (and the PF Builder check on the Portfolio page) sorts this screen's stocks and how many it
+   takes. Saved with the screen (Save to … / Save as new). sk '' = PF Builder's own Lists & sorting. */
+const MOM_DEF = Object.assign({}, AF_DEF, {minMom:70, maxMom:'', maxCirc:5, sk:'', sd:'desc', sn:''});
+const MOM_TBL_KEY = {score:'score', mom:'mom', pe:'pe', pb:'pb', mcap:'mcap', cagr:'cagr', vs52:'from52'};
+const momMain = st => vfMain(st) + fNum(st,'maxMom','Max momentum',{min:0,max:100,step:5})
+  + fSel(st,'sk','Portfolio Builder sorts by',[['', 'Its own (Lists & sorting)']].concat(Object.entries(PB_KEYS)))
+  + (st.sk ? fSel(st,'sd','Order',[['desc','High → low'],['asc','Low → high']]) + fNum(st,'sn','Top (blank = its own)',{min:1,step:1}) : '');
+let MOM_SG = null;                                        // the screen sort the Momentum table was last sorted by
 function momentumView() {
   setNav('momentum'); view.innerHTML = '';
   pbvRow('momf');
@@ -3573,9 +3587,11 @@ function momentumView() {
   const lo = unsetF(mf.minMom) || !+mf.minMom ? 0 : +mf.minMom;
   stats([['Showing', rows.length], ['Momentum', hasMax ? lo + ' – ' + mf.maxMom : '≥ ' + lo], ['Median momentum', fmt(median(rows.map(s => s.momS)), 0)],
          ['Median PE', fmt(median(rows.map(s => s.pe)))], ['Median vs 52W high', fmt(median(rows.map(s => pctFrom(s.cmp, s.hi52)))) + '%']], rows);
+  const sg = (mf.sk || '') + '|' + (mf.sd || '');                  // the screen's Portfolio Builder sort: the table follows it when it changes
+  if (MOM_SG !== null && MOM_SG !== sg) delete sortState.mom; MOM_SG = sg;
   view.appendChild(makeTable('mom',
     [C.sym, C.ind, C.mom, C.name, C.score, C.trend, C.cmp, C.circ, C.from52, C.pe, C.pb, C.q, C.cagr, C.dy, C.mcap, C.flags],
-    rows, {sortKey:'mom', sortDir:-1, search:true, csv:() => csvName('Momentum', mf, MOM_DEF, VF_CSV_KEYS().concat('maxMom'))}));
+    rows, {sortKey: mf.sk ? MOM_TBL_KEY[mf.sk] || 'mom' : 'mom', sortDir: mf.sk && mf.sd === 'asc' ? 1 : -1, search:true, csv:() => csvName('Momentum', mf, MOM_DEF, VF_CSV_KEYS().concat('maxMom'))}));
   if (!V().some(s => ok(s.momS))) view.insertAdjacentHTML('beforeend', GF.uni === OTH
     ? '<p class="hint">No momentum for the Others list yet: it needs their prices, which the next weekly price update (Saturday) adds.</p>'
     : '<p class="hint">No momentum for this date yet (it needs prices.csv), so nothing to list.</p>');
@@ -4241,7 +4257,8 @@ function pbEtfPick(sc) {                                      // = PF Builder's 
 function pbCfg() {
   const V0 = pbPick('vf'), M0 = pbPick('momf');                       // the screens picked for PF Builder
   return {vf: V0.st, mf: M0.st, psu: FF.gf ? !!FF.gf.psu : true, semi: FF.gf ? !!FF.gf.semi : false, custom: !!(V0.v || M0.v || FF.gf),
-    vName: V0.name, mName: M0.name, vLabel: V0.label, mLabel: M0.label};
+    vName: V0.name, mName: M0.name, vLabel: V0.label, mLabel: M0.label,
+    mSort: M0.st.sk && PB_KEYS[M0.st.sk] ? {key: M0.st.sk, dir: M0.st.sd === 'asc' ? 'asc' : 'desc', n: +M0.st.sn > 0 ? Math.round(+M0.st.sn) : 0} : null};   // the screen's own sort (sk / sd / sn)
 }
 const pbMomOk = (s, mf) => passVF(s, mf) && (unsetF(mf.maxMom) || !(+mf.maxMom > 0) || Math.round(s.momS) <= +mf.maxMom);
 window.pbCfg = pbCfg; window.pbMomOk = pbMomOk;
@@ -4495,6 +4512,8 @@ async function pfChkCalc() {
   const latest = k => res.adds.find(g => g.k === 'all' || g.k === k);                 // the newest add that carried that part
   const sel = pbSel(), gv = latest('value'), gm = latest('mom');
   const C = {value: gv ? norm(gv.pbs.v, sel.value) : sel.value, mom: gm ? norm(gm.pbs.m, sel.mom) : sel.mom};
+  const MSo = pbCfg().mSort;                                          // your Momentum screen carries its own sort: it wins over the add's
+  if (MSo) { C.mom = Object.assign({}, C.mom, {key: MSo.key, dir: MSo.dir}, MSo.n > 0 ? {n: MSo.n} : {}); res.mSort = {c: C.mom, name: pbCfg().mName}; }
   const need = parts.includes('Value') || parts.includes('Momentum');
   const L = need ? pbLists(C) : {C, value: [], mom: []}; res.C = L.C;
   const held = new Set(rows.map(r => r.sym));
@@ -4517,23 +4536,37 @@ async function pfChkCalc() {
            pair slots, ALPHA one pair slot on top of its always-held one. A slot that moved to the other ETF = that slot's share sold
            (not the whole holding) and the other ETF bought with it. */
         const nSlot = PB_PAIRS.length + PB_ALWAYS.length, etfV = r0 => r0 && (r0.tq || {}).ETF > 0 ? (r0.value || 0) * pfPart(r0, 'ETF').sh : 0;
-        const sv = P.open.reduce((t, r0) => t + etfV(r0), 0) / nSlot, want = {};
-        pk.notes.forEach(n => { want[n.win] = (want[n.win] || 0) + 1; });
-        const pairWhy = pk.notes.map(n => `${n.c} vs ${n.d} → ${n.win}`).join(' · ');
+        const sv = P.open.reduce((t, r0) => t + etfV(r0), 0) / nSlot, openOf = sym => P.open.find(o => o.sym === sym);
+        const pname = c => { const pr = PB_PAIRS.find(x => x[0] === c); return pr ? `${pr[0]} vs ${pr[1]}` : c; };
         if (!(sv > 0)) diff('ETF pair', [...new Set(pk.notes.map(n => n.win))], 'ETF pairs: composite 6M/12M momentum');
-        else [...new Set(PB_PAIRS.flat())].forEach(sym => {
-          const r0 = P.open.find(o => o.sym === sym), al = PB_ALWAYS.includes(sym) ? 1 : 0, all = r0 ? Math.max(1, Math.round(etfV(r0) / sv)) : 0;
-          const heldN = r0 ? Math.max(0, all - al) : 0, w = want[sym] || 0;
-          if (heldN > w && r0) {
-            const q = Math.round(pfPart(r0, 'ETF').q * (heldN - w) / (heldN + al));
-            if (q > 0) res.out.push({sym, part: 'ETF pair', qty: q, slots: heldN - w,
-              why: `${heldN} pair slot${heldN > 1 ? 's' : ''} held, ${w} wanted now (${pairWhy}): sell ${heldN - w} slot${heldN - w > 1 ? 's' : ''}`});
-          } else if (w > heldN) res.inn.push({sym, part: 'ETF pair', slots: w - heldN, note: `${w - heldN} pair slot${w - heldN > 1 ? 's' : ''} to fill (${pairWhy})`});
-        });
+        else {
+          /* who holds each pair slot: a buy tagged with its slot (Buy / Sell → Type "ETF pair" → Pair slot) says so; slots nobody
+             tagged are filled by value (each pair ETF's ETF-part value ÷ one slot), the challenger first, then GOLDBEES */
+          const val = {}; [...new Set(PB_PAIRS.flat())].forEach(sym => { const r0 = openOf(sym);
+            val[sym] = r0 ? Math.max(0, Math.round(etfV(r0) / sv) - (PB_ALWAYS.includes(sym) ? 1 : 0)) : 0; });
+          const holder = {};
+          (PF.txns || []).filter(t => t.t === 'buy' && t.slot && PB_PAIRS.some(x => x[0] === t.slot)).sort((a, b) => String(a.date).localeCompare(String(b.date)))
+            .forEach(t => { if ((PB_PAIRS.find(x => x[0] === t.slot) || []).includes(t.sym)) holder[t.slot] = t.sym; });   // the latest tagged buy per slot
+          Object.keys(holder).forEach(c => { const h = holder[c]; if (val[h] > 0) val[h]--; else delete holder[c]; });   // a tag counts only while that ETF is still held
+          PB_PAIRS.forEach(([c, d]) => { if (holder[c]) return; if (val[c] > 0) { holder[c] = c; val[c]--; } else if (val[d] > 0) { holder[c] = d; val[d]--; } });
+          res.slots = PB_PAIRS.map(([c, d]) => ({c, d, holder: holder[c] || null, win: (pk.notes.find(n => n.c === c) || {}).win}));
+          const sells = {}, buys = {};
+          res.slots.forEach(x => { if (x.holder === x.win) return;
+            if (x.holder) (sells[x.holder] = sells[x.holder] || []).push(x.c);
+            (buys[x.win] = buys[x.win] || []).push(x.c); });
+          Object.entries(sells).forEach(([sym, cs]) => { const r0 = openOf(sym); if (!r0) return;
+            const al = PB_ALWAYS.includes(sym) ? 1 : 0, nHeld = res.slots.filter(x => x.holder === sym).length;
+            const q = Math.round(pfPart(r0, 'ETF').q * cs.length / (nHeld + al));
+            if (q > 0) res.out.push({sym, part: 'ETF pair', qty: q, slots: cs.length,
+              why: cs.map(c => `${pname(c)} slot now holds ${(res.slots.find(x => x.c === c) || {}).win}`).join(' · ') + `: sell ${cs.length} of the ${nHeld} slot${nHeld > 1 ? 's' : ''} it fills`}); });
+          Object.entries(buys).forEach(([sym, cs]) => res.inn.push({sym, part: 'ETF pair', slots: cs.length, slot: cs[0],
+            note: `fills the ${cs.map(pname).join(' and the ')} slot${cs.length > 1 ? 's' : ''} · Buy → Type “ETF pair”, slot ${cs.map(pname).join(' / ')}`}));
+        }
       }
       if (parts.includes('ETF')) {                                         // ETFs held all the time: out only if no longer anywhere in the index part
         const all = new Set(pk.list);
-        has('ETF').forEach(r => { if (!all.has(r.sym)) res.out.push({sym: r.sym, part: 'ETF'}); });
+        const pairSyms = parts.includes('ETF pair') ? new Set(PB_PAIRS.flat()) : new Set();   // pair ETFs: the slot count above decides them
+        has('ETF').forEach(r => { if (!all.has(r.sym) && !pairSyms.has(r.sym)) res.out.push({sym: r.sym, part: 'ETF'}); });
         PB_ALWAYS.forEach(x => { if (!held.has(x)) res.inn.push({sym: x, part: 'ETF'}); });
       }
     }
@@ -4673,7 +4706,8 @@ async function pfChkOpen() {
     return `<tr>${nm(x).replace('</small></td>', `</small>${x.why ? `<small class="chk-why">${esc(x.why)}${x.stage === 'sell' && x.since ? ' · outside since ' + esc(x.since) : ''}</small>` : ''}</td>`)}<td>${esc(x.part)}</td><td class="r"${z.multi ? ` title="${esc(x.part)} part only: ${fmt(z.q, 0)} of the ${fmt(z.all, 0)} you hold"` : ''}>${z.q != null ? fmt(z.q, 0) : '–'}${z.multi ? `<small class="chk-of">of ${fmt(z.all, 0)}</small>` : ''}</td><td class="r ${ud(r.dayPct)}">${pc(r.dayPct)}</td>
       <td class="r ${ud(z.pnl)}">${z.pnl != null ? (z.pnl > 0 ? '+' : z.pnl < 0 ? '−' : '') + '₹' + fmt(Math.abs(z.pnl), 0) : '–'}</td><td class="r ${ud(z.pnlPct)}">${z.pnl != null ? pc(z.pnlPct) : '–'}</td></tr>`; };
   const rowIn = x => { const q = tent(x), px = pfLtp(x.sym);
-    return `<tr${q == null ? ' class="chk-nf"' : ''}>${nm(x).replace('</small></td>', TOP.names.has(x.sym) && x.part === 'Value' ? '</small><small class="chk-why">' + ('added toward ' + NV + ' Value holdings') + ': money taken equally from all of them</small></td>' : x.note ? '</small><small class="chk-why">' + esc(x.note) + '</small></td>' : '</small></td>')}<td>${esc(x.part)}</td><td class="r">${px > 0 ? fmt(px, 2) : '–'}</td><td class="r"${q == null ? ` title="${x.wait ? 'Bought only at this part\'s re-pick (' + esc(x.wait) + ')' : 'Nothing of this part is on the Sell list (or the sales are spent on names above): not bought'}"` : ''}><b>${q != null ? fmt(q, 0) : '–'}</b></td></tr>`; };
+    const bb = `<button type="button" class="btn ghost sm chk-buy" data-chkbuy="${esc(x.sym)}" data-part="${esc(x.part)}"${x.slot ? ` data-slot="${esc(x.slot)}"` : ''}${q != null ? ` data-q="${q}"` : ''} title="Buy / Sell, filled in: ${esc(x.part)}${x.slot ? ', pair slot ' + esc(x.slot) : ''}">Buy</button>`;
+    return `<tr${q == null ? ' class="chk-nf"' : ''}>${nm(x).replace('</small></td>', TOP.names.has(x.sym) && x.part === 'Value' ? '</small><small class="chk-why">' + ('added toward ' + NV + ' Value holdings') + ': money taken equally from all of them</small></td>' : x.note ? '</small><small class="chk-why">' + esc(x.note) + '</small></td>' : '</small></td>').replace(/<\/td>$/, bb + '</td>')}<td>${esc(x.part)}</td><td class="r">${px > 0 ? fmt(px, 2) : '–'}</td><td class="r"${q == null ? ` title="${x.wait ? 'Bought only at this part\'s re-pick (' + esc(x.wait) + ')' : 'Nothing of this part is on the Sell list (or the sales are spent on names above): not bought'}"` : ''}><b>${q != null ? fmt(q, 0) : '–'}</b></td></tr>`; };
   const tbl = (t, a, cls, tip = '') => { const kind = cls === 'in' ? 'in' : 'out';
     return `<h4 class="chk-h ${cls}"${tip ? ` title="${esc(tip)}"` : ''}>${t} <span>${a.length}</span>${a.length ? `<button type="button" class="btn ghost chk-cp" data-cp="${cls}" title="Copy as a table: paste in Google Sheets">Copy</button>` : ''}</h4>` + (a.length
     ? `<div class="chk-tw"><table class="chk-t"><thead><tr>${kind === 'out'
@@ -4694,7 +4728,7 @@ async function pfChkOpen() {
       ${ok(+p.f) && +p.f > 0 ? line('Fund', '₹' + fmt(+p.f, 0)) : ''}
       ${k === 'all' && sp ? line('Split', `Index ETFs ${sp[0]}% · Value ${sp[1]}% · Momentum ${sp[2]}%`) : ''}
       ${(k === 'all' || k === 'value') && p.v ? line('Value', esc(pbSelTxt(Object.assign({}, PB_SEL_DEF.value, p.v)))) : ''}
-      ${(k === 'all' || k === 'mom') && p.m ? line('Momentum', esc(pbSelTxt(Object.assign({}, PB_SEL_DEF.mom, p.m)))) : ''}
+      ${(k === 'all' || k === 'mom') && p.m ? line('Momentum', esc(pbSelTxt(Object.assign({}, PB_SEL_DEF.mom, p.m))) + (c.mSort ? `<br><i>now: ${esc(pbSelTxt(c.mSort.c))} (sort saved with your screen “${esc(c.mSort.name)}”)</i>` : '')) : ''}
       ${k === 'all' || k === 'index' ? line('Index ETFs', 'ETF pairs by 6M / 12M momentum, plus ' + PB_ALWAYS.join(', ')) : ''}
       ${p.d ? line('Lists of', esc(dd(p.d))) : ''}</div>`;
   };
@@ -4719,6 +4753,10 @@ async function pfChkOpen() {
        <p class="chk-note">Lists change with the weekly data update. This is information only, not a recommendation to buy or sell.</p>`;
   const w = modal('PF Builder check', body, {noFocus: true, cls: 'chk-box'});
   const ex = w.querySelector('[data-exit]'); if (ex) ex.addEventListener('click', () => { w._close(); pfExitOpen(); });
+  w.querySelectorAll('[data-chkbuy]').forEach(b => b.addEventListener('click', () => {   // Buy / Sell, filled in from this row
+    const part = b.dataset.part, src = part === 'ETF pair' ? 'ETF pair' : part === 'Value' || part === 'Momentum' || part === 'ETF' ? part : 'Self';
+    w._close(); pfTradeForm({sym: b.dataset.chkbuy, qty: b.dataset.q ? +b.dataset.q : '', src, slot: b.dataset.slot || undefined});
+  }));
   w.querySelectorAll('[data-cp]').forEach(b => b.addEventListener('click', async () => {
     const txt = tsv(b.dataset.cp), n = txt.split('\n').length - 1;
     let done = false;
@@ -5238,6 +5276,7 @@ function pfTradeForm(x) {
     <div class="row2"><label class="fld"><span>Date</span><input name="date" type="date"></label>
     <label class="fld"><span>Charges ₹ <i>auto</i></span><input name="ch" type="number" inputmode="decimal" min="0" step="any"></label></div>
     <label class="fld pf-type"><span>Type <i>Remark: counts in the by-type gains and the PF Builder check</i></span><select name="typ"></select></label>
+    <label class="fld pf-slot" hidden><span>Pair slot <i>which ETF pair this buy fills</i></span><select name="slot">${PB_PAIRS.map(([c, d]) => `<option value="${c}">${c} vs ${d}</option>`).join('')}</select></label>
     <p class="pf-calc"></p><p class="pf-err"></p>
     <div class="pf-fix" hidden><span>No price for this symbol. Renamed or wrong?</span><button type="button" class="btn ghost" data-fix>Update symbol / name</button></div>
     <button type="submit" class="btn primary">Save</button></form>`, {noFocus: true, ov: true});   // no box chosen yet: typing is routed below
@@ -5245,10 +5284,14 @@ function pfTradeForm(x) {
   f.sym.value = x.sym || ''; f.qty.value = x.qty || ''; f.px.value = x.px || ''; f.date.value = x.date || today(); f.ch.value = edit ? (x.ch || 0) : '';
   f.nm.value = x.name || '';
   /* Type (buys): Self, or put it under Value / Momentum / ETF yourself; a PF Builder buy keeps its own remark unless you change it */
-  const src0 = edit ? pfSrcOf(x) : 'Self', typs = [['Self', 'Self (my own pick)'], ['Value', 'Value'], ['Momentum', 'Momentum'], ['ETF', 'ETF']];
+  const src0 = edit || x.src ? pfSrcOf(x) : 'Self', typs = [['Self', 'Self (my own pick)'], ['Value', 'Value'], ['Momentum', 'Momentum'], ['ETF', 'ETF'], ['ETF pair', 'ETF pair (one pair slot)']];
   if (!typs.some(o => o[0] === src0)) typs.unshift([src0, src0]);
   f.typ.innerHTML = typs.map(([v, l]) => `<option value="${esc(v)}"${v === src0 ? ' selected' : ''}>${esc(l)}</option>`).join('');
-  const seg = () => { w.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('.pf-type', w).hidden = t !== 'buy'; };
+  const slotGuess = () => { const sy = f.sym.value.trim().toUpperCase(); const pr = PB_PAIRS.find(x => x[0] === sy); return x.slot || (pr ? pr[0] : f.slot.value); };
+  f.slot.value = x.slot || (PB_PAIRS.find(p0 => p0[0] === x.sym) || PB_PAIRS[0])[0];
+  const slotVis = () => { $('.pf-slot', w).hidden = t !== 'buy' || !/ETF pair$/.test(f.typ.value); };
+  f.typ.addEventListener('change', () => { if (/ETF pair$/.test(f.typ.value)) f.slot.value = slotGuess(); slotVis(); });
+  const seg = () => { w.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('.pf-type', w).hidden = t !== 'buy'; slotVis(); };
   const ltp = () => pfLtp(f.sym.value.trim().toUpperCase());
   const calc = () => {
     const sym = f.sym.value.trim().toUpperCase(), L = ltp(), q = +f.qty.value, p = +f.px.value || L || 0;   // empty price → LTP
@@ -5311,6 +5354,7 @@ function pfTradeForm(x) {
     if (t === 'buy') {                                     // Remark = the Type picked (Self unless you choose Value / Momentum / ETF)
       rec.src = f.typ.value || pfSrcHere();
       if (x.pbs && rec.src === x.src) rec.pbs = x.pbs;      // PF Builder's settings stay with its own buys
+      if (/ETF pair$/.test(rec.src)) rec.slot = f.slot.value;   // which pair slot this ETF now fills (the PF Builder check counts slots by it)
     }
     const next = edit ? PF.txns.map(o => o === x ? rec : o) : PF.txns.concat(rec);
     const bad = pfReplay(next).bad;                         // a sale can't exceed what was held on its date, now or after this change
