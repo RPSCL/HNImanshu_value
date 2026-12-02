@@ -1561,7 +1561,7 @@ table.chk-t .up{color:var(--good)} table.chk-t .dn{color:var(--bad)}
 .pf-form input[name=sym]{text-transform:uppercase}
 .pf-form select[name=typ]{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:14px var(--sans);width:100%;box-sizing:border-box}
 .pf-form select[name=typ]:focus{outline:none;border-color:var(--brass)}
-.pf-type[hidden]{display:none}
+.pf-type[hidden],.pf-slot[hidden]{display:none}
 .pf-form input::placeholder{text-transform:none;color:var(--faint)}
 .pf-form input:focus{outline:none;border-color:var(--brass)}
 .pf-form input.bad,.pf-form input.bad:focus{border-color:var(--bad);background:var(--badbg);color:var(--bad)}
@@ -3926,6 +3926,14 @@ function pfCharges(t, qty, px, r = PF.rates) {
 const pfSorted = txns => txns.map((x, i) => [x, i]).sort((a, b) => (a[0].date || '').localeCompare(b[0].date || '') || a[1] - b[1]).map(p => p[0]);   // by date, then entry order
 /* Remark of a buy: PF Builder's own ("PF Builder → Value", …), anything else = "Self" (picked by you; older remarks too) */
 const pfSrcOf = x => x && x.src && (/^PF Builder/.test(x.src) || /^(Value|Momentum|ETF|ETF pair)$/.test(x.src)) ? x.src : 'Self';   // a type you picked yourself: Value / Momentum / ETF
+/* Remark sort key: by type first (ETF + ETF pair · Value · Momentum · Self), PF Builder or added by hand alike, then the text */
+const PF_REM_ORDER = {ETF: 1, Value: 2, Momentum: 3, Self: 4};
+function pfRemKey(rem) {
+  const parts = String(rem || '').split(' · ').filter(Boolean);
+  const types = parts.flatMap(x => pfTypesOf({src: x})).filter(t0 => t0 !== 'Self');
+  const t1 = types.length ? types.sort((a, b) => PF_REM_ORDER[a] - PF_REM_ORDER[b])[0] : 'Self';
+  return PF_REM_ORDER[t1] + ' ' + String(rem || '').replace(/^PF Builder\s*→\s*/, '');
+}
 /* which types a buy counts for: ETF (ETF + ETF pair), Value, Momentum, or Self. "PF Builder → Value + Momentum" = half each */
 const PF_TYPES = ['ETF', 'Value', 'Momentum', 'Self'];
 function pfTypesOf(x) {
@@ -3985,7 +3993,7 @@ const PFC = {
   score: Object.assign(pfKnown(C.score), {label:'Score'}), mom: Object.assign(pfKnown(C.mom), {label:'Mom.'}), trend: pfKnown(C.trend), flags: pfKnown(C.flags),
   ind: pfKnown(C.ind), name: pfKnown(Object.assign({}, C.name, {f: s => `<span class="co">${esc(s.name)}</span>`})),
   msym: Object.assign({}, C.sym, {f: r => pfSymCell(r) + `<div class="pf-co">${fmt(r.qty, 0)} @ ${fmt(r.avg, 2)}</div>` + (r.remark ? `<div class="pf-src">${esc(r.remark)}</div>` : '')}),
-  rem: {k:'rem', label:'Remark', l:1, tip:'Where the stock was added from: PF Builder (its part) or Self (picked by you)', v:r => r.remark || '', f:r => r.remark ? `<span class="pf-src">${esc(r.remark)}</span>` : NA},
+  rem: {k:'rem', label:'Remark', l:1, tip:'Where the stock was added from: PF Builder (its part) or Self (picked by you). Sorted by type: ETF, Value, Momentum, Self', v:r => pfRemKey(r.remark), f:r => r.remark ? `<span class="pf-src">${esc(r.remark)}</span>` : NA},
   /* closed positions */
   csym: Object.assign({}, C.sym, {f: pfSymCell}),
   cqty: {k:'cq', label:'Qty', v:r => r.sQty, f:r => fmt(r.sQty, 0)},
@@ -3997,7 +4005,7 @@ const PFC = {
 };
 const TX_LABEL = {buy:'Buy', sell:'Sell', in:'Pay in', out:'Pay out'};
 const TXC = {
-  src: {k:'src', label:'Remark', l:1, tip:'Where the trade came from: PF Builder (its part) or Self', v:r => r.x.t === 'buy' ? pfSrcOf(r.x) : '', f:r => r.x.t === 'buy' ? `<span class="pf-src">${esc(pfSrcOf(r.x))}</span>` : NA},
+  src: {k:'src', label:'Remark', l:1, tip:'Where the trade came from: PF Builder (its part) or Self', v:r => r.x.t === 'buy' ? pfRemKey(pfSrcOf(r.x)) : '', f:r => r.x.t === 'buy' ? `<span class="pf-src">${esc(pfSrcOf(r.x))}</span>` : NA},
   date: {k:'date', label:'Date', l:1, v:r => r.x.date || '', f:r => r.x.date ? esc(r.x.date) : NA},
   type: {k:'type', label:'Type', l:1, v:r => r.x.t, f:r => `<span class="pf-t ${r.x.t}">${TX_LABEL[r.x.t]}</span>`},
   mtype: {k:'mtype', label:'Type', l:1, v:r => r.x.date || '', f:r => `<span class="pf-t ${r.x.t}">${TX_LABEL[r.x.t]}</span><div class="pf-co">${r.x.date ? esc(r.x.date.slice(2)) : ''}</div>`},
@@ -4545,8 +4553,10 @@ async function pfChkCalc() {
           const val = {}; [...new Set(PB_PAIRS.flat())].forEach(sym => { const r0 = openOf(sym);
             val[sym] = r0 ? Math.max(0, Math.round(etfV(r0) / sv) - (PB_ALWAYS.includes(sym) ? 1 : 0)) : 0; });
           const holder = {};
-          (PF.txns || []).filter(t => t.t === 'buy' && t.slot && PB_PAIRS.some(x => x[0] === t.slot)).sort((a, b) => String(a.date).localeCompare(String(b.date)))
-            .forEach(t => { if ((PB_PAIRS.find(x => x[0] === t.slot) || []).includes(t.sym)) holder[t.slot] = t.sym; });   // the latest tagged buy per slot
+          (PF.txns || []).filter(t => t.slot && PB_PAIRS.some(x => x[0] === t.slot)).sort((a, b) => String(a.date).localeCompare(String(b.date)) || (a.t === 'sell') - (b.t === 'sell'))
+            .forEach(t => { if (!(PB_PAIRS.find(x => x[0] === t.slot) || []).includes(t.sym)) return;
+              if (t.t === 'buy') holder[t.slot] = t.sym; else if (holder[t.slot] === t.sym) holder[t.slot] = null; });   // tagged buy fills a slot, tagged sale empties it
+          Object.keys(holder).forEach(c => { if (holder[c] === null) delete holder[c]; });
           Object.keys(holder).forEach(c => { const h = holder[c]; if (val[h] > 0) val[h]--; else delete holder[c]; });   // a tag counts only while that ETF is still held
           PB_PAIRS.forEach(([c, d]) => { if (holder[c]) return; if (val[c] > 0) { holder[c] = c; val[c]--; } else if (val[d] > 0) { holder[c] = d; val[d]--; } });
           res.slots = PB_PAIRS.map(([c, d]) => ({c, d, holder: holder[c] || null, win: (pk.notes.find(n => n.c === c) || {}).win}));
@@ -4862,7 +4872,7 @@ const PF_ZSORT = {
   dayr:  {label: "Day's P&L ₹", v: r => r.day},
   pnl:   {label: 'Overall P&L %', v: r => r.priced ? r.pnlPct : null},
   value: {label: 'Current value', v: r => r.value},
-  remark:{label: 'Remark',      up: 1, v: r => r.remark || ''},
+  remark:{label: 'Remark',      up: 1, v: r => pfRemKey(r.remark)},
 };
 /* re-draw the portfolio where it is (route() jumps to the top) */
 function pfRedraw() { if ((location.hash || '') !== '#/portfolio') return; const y = window.scrollY; route(); window.scrollTo(0, y); }
@@ -5289,9 +5299,21 @@ function pfTradeForm(x) {
   f.typ.innerHTML = typs.map(([v, l]) => `<option value="${esc(v)}"${v === src0 ? ' selected' : ''}>${esc(l)}</option>`).join('');
   const slotGuess = () => { const sy = f.sym.value.trim().toUpperCase(); const pr = PB_PAIRS.find(x => x[0] === sy); return x.slot || (pr ? pr[0] : f.slot.value); };
   f.slot.value = x.slot || (PB_PAIRS.find(p0 => p0[0] === x.sym) || PB_PAIRS[0])[0];
-  const slotVis = () => { $('.pf-slot', w).hidden = t !== 'buy' || !/ETF pair$/.test(f.typ.value); };
-  f.typ.addEventListener('change', () => { if (/ETF pair$/.test(f.typ.value)) f.slot.value = slotGuess(); slotVis(); });
-  const seg = () => { w.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('.pf-type', w).hidden = t !== 'buy'; slotVis(); };
+  /* Type: every buy. A sale knows its type from the holding, except a pair ETF (ITBEES / GOLDBEES / ALPHA): then Type and, for
+     "ETF pair", the Pair slot it leaves. Pair slot shows only with Type "ETF pair". */
+  const PAIR_SYMS = new Set(PB_PAIRS.flat()), symNow = () => f.sym.value.trim().toUpperCase().replace(/^NSE:/, '');
+  const sellSlot = sy => { const sl = (PF_CHK && PF_CHK.slots) || [];                  // the slot the check says to sell, else one it holds
+    const a = sl.find(z => z.holder === sy && z.win !== sy) || sl.find(z => z.holder === sy); return a ? a.c : (PB_PAIRS.find(p0 => p0.includes(sy)) || PB_PAIRS[0])[0]; };
+  let lastSym = null;
+  const slotVis = () => { const sy = symNow(), pairSell = t === 'sell' && PAIR_SYMS.has(sy);
+    $('.pf-type', w).hidden = !(t === 'buy' || pairSell);
+    if (pairSell && sy !== lastSym) {                                   // a pair ETF to sell: ETF pair by default (ALPHA: its always-held part)
+      f.typ.value = sy === 'ALPHA' ? 'ETF' : 'ETF pair'; f.slot.value = sellSlot(sy); }
+    lastSym = sy;
+    $('.pf-slot', w).hidden = $('.pf-type', w).hidden || !/ETF pair$/.test(f.typ.value); };
+  f.typ.addEventListener('change', () => { if (/ETF pair$/.test(f.typ.value)) f.slot.value = t === 'sell' ? sellSlot(symNow()) : slotGuess(); slotVis(); });
+  f.sym.addEventListener('input', () => slotVis()); f.sym.addEventListener('change', () => slotVis());
+  const seg = () => { w.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); lastSym = null; slotVis(); };
   const ltp = () => pfLtp(f.sym.value.trim().toUpperCase());
   const calc = () => {
     const sym = f.sym.value.trim().toUpperCase(), L = ltp(), q = +f.qty.value, p = +f.px.value || L || 0;   // empty price → LTP
@@ -5355,7 +5377,7 @@ function pfTradeForm(x) {
       rec.src = f.typ.value || pfSrcHere();
       if (x.pbs && rec.src === x.src) rec.pbs = x.pbs;      // PF Builder's settings stay with its own buys
       if (/ETF pair$/.test(rec.src)) rec.slot = f.slot.value;   // which pair slot this ETF now fills (the PF Builder check counts slots by it)
-    }
+    } else if (PAIR_SYMS.has(sym) && /ETF pair$/.test(f.typ.value)) { rec.src = 'ETF pair'; rec.slot = f.slot.value; }   // a pair slot sold: it is empty now
     const next = edit ? PF.txns.map(o => o === x ? rec : o) : PF.txns.concat(rec);
     const bad = pfReplay(next).bad;                         // a sale can't exceed what was held on its date, now or after this change
     if (bad) return err(`That would make the sale of ${bad.sym}${bad.date ? ' on ' + bad.date : ''} larger than the shares held then. Check the date and quantity.`);
