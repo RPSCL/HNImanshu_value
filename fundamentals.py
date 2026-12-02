@@ -2100,6 +2100,7 @@ __AUTH_HDR__<nav id="nav">
 .pbv label{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
 .pbv select{height:30px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:600 12px var(--mono);padding:0 8px;cursor:pointer}
 .pbv select:focus{outline:none;border-color:var(--brass)}
+.pbv .pbs{font:500 12px var(--mono);color:var(--faint)} .pbv .pbs b{color:var(--mute)} .pbv .pbs i{color:var(--brass);font-style:normal}
 .pbv span{font-size:11px}
 body.pf-mode .uni-hint{display:none!important}
 @media (max-width:700px){.uni-hint{padding:8px 12px 0}}
@@ -2529,6 +2530,7 @@ function makeTable(id, cols, rows, opt={}) {
     });
     tbl.querySelectorAll('th[data-k]').forEach(th => th.addEventListener('click', () => {
       const k = th.dataset.k; st.dir = (st.k===k) ? -st.dir : 1; st.k = k; saveView(); draw();
+      if (opt.onSort) opt.onSort(st.k, st.dir);                  // Momentum screen: the column sort is also the screen's Portfolio Builder sort
     }));
   }
   draw();
@@ -3223,7 +3225,10 @@ function pbvRow(key = 'vf') {
   if (sess) opts.push(['custom', 'Custom screen (this visit)']);
   const d = document.createElement('div'); d.className = 'pbv';
   d.innerHTML = `<label>Selecting <select aria-label="${isV ? 'Value' : 'Momentum'} screen for Portfolio Builder">${opts.map(([v, t]) =>
-    `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select> for Portfolio Builder <span>(default ${isV ? 'Deep value' : 'Momentum 70+'})</span></label>`;
+    `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select> for Portfolio Builder <span>(default ${isV ? 'Deep value' : 'Momentum 70+'})</span></label>`
+    + (isV ? '' : (() => { const P0 = pbPick('momf'), sv = P0.st.sk ? `${PB_KEYS[P0.st.sk]}, ${P0.st.sd === 'asc' ? 'low → high' : 'high → low'}${+P0.st.sn > 0 ? ' · top ' + P0.st.sn : ''}` : 'its own Lists & sorting';
+        const now = FL.momf || FSS.momf, unsaved = now && now.sk && (now.sk !== P0.st.sk || (now.sd || 'desc') !== (P0.st.sd || 'desc'));
+        return `<span class="pbs"> · it sorts by <b>${esc(sv)}</b>${P0.st.sk ? ` (saved with ${esc(P0.name)})` : ''}${unsaved ? ` · <i>this page now sorts by ${esc(PB_KEYS[now.sk])}, ${now.sd === 'asc' ? 'low → high' : 'high → low'}: Filters → ${cur.startsWith('u:') ? 'Save to “' + esc(cur.slice(2)) + '”' : 'Save as new, then pick it here'} to use it</i>` : ''}</span>`; })());
   $('select', d).addEventListener('change', e => {
     const v = e.target.value, t = e.target.selectedOptions[0].textContent;
     if (isV) { if (v) FF.pbv = v; else delete FF.pbv; } else { if (v) FF.pbm = v; else delete FF.pbm; }
@@ -3591,7 +3596,12 @@ function momentumView() {
   if (MOM_SG !== null && MOM_SG !== sg) delete sortState.mom; MOM_SG = sg;
   view.appendChild(makeTable('mom',
     [C.sym, C.ind, C.mom, C.name, C.score, C.trend, C.cmp, C.circ, C.from52, C.pe, C.pb, C.q, C.cagr, C.dy, C.mcap, C.flags],
-    rows, {sortKey: mf.sk ? MOM_TBL_KEY[mf.sk] || 'mom' : 'mom', sortDir: mf.sk && mf.sd === 'asc' ? 1 : -1, search:true, csv:() => csvName('Momentum', mf, MOM_DEF, VF_CSV_KEYS().concat('maxMom'))}));
+    rows, {sortKey: mf.sk ? MOM_TBL_KEY[mf.sk] || 'mom' : 'mom', sortDir: mf.sk && mf.sd === 'asc' ? 1 : -1, search:true,
+      onSort: (k, dir) => {                                      // a column click = this screen's Portfolio Builder sort (Save to … keeps it)
+        const sk = Object.keys(MOM_TBL_KEY).find(x => MOM_TBL_KEY[x] === k); if (!sk) return;
+        const sd = dir === 1 ? 'asc' : 'desc'; if (FL.momf && FL.momf.sk === sk && FL.momf.sd === sd) return;
+        FL.momf = Object.assign({}, FL.momf || MOM_DEF, {sk, sd}); FSS.momf = Object.assign({}, FL.momf); fssSave(); MOM_SG = sk + '|' + sd;
+        momentumView(); }, csv:() => csvName('Momentum', mf, MOM_DEF, VF_CSV_KEYS().concat('maxMom'))}));
   if (!V().some(s => ok(s.momS))) view.insertAdjacentHTML('beforeend', GF.uni === OTH
     ? '<p class="hint">No momentum for the Others list yet: it needs their prices, which the next weekly price update (Saturday) adds.</p>'
     : '<p class="hint">No momentum for this date yet (it needs prices.csv), so nothing to list.</p>');
