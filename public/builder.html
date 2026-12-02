@@ -507,7 +507,7 @@ const HELPER = () => `window.__pb = function (unisJson, etfJson) {
   GF.uni = 'all'; setMode(); computeScores.S = null; computeScores();
   return JSON.stringify({back: BACK, date: BACK ? D.then.date : D.asOf, hasPrice: BACK ? !!D.then.hasPrice : true,
     bench: BACK && D.then.bench ? D.then.bench.ret : null, lists: D.lists, pools, etfScore, minHistory: need, cut: cutISO,
-    cfg: {custom: P.custom, vName: P.vName, mName: P.mName, vLabel: P.vLabel, mLabel: P.mLabel, psu: P.psu, semi: P.semi}});
+    cfg: {custom: P.custom, vName: P.vName, mName: P.mName, vLabel: P.vLabel, mLabel: P.mLabel, psu: P.psu, semi: P.semi, mSort: P.mSort || null}});
 };
 /* 1Y adj: the month-by-month prices (fundamentals_back_monthly.json + the Others part when this login has it) */
 window.__pbAdjLoad = function () {
@@ -2198,16 +2198,18 @@ function toast(msg, ms = 6000) {
   clearTimeout(TOAST_T); TOAST_T = setTimeout(() => t.classList.remove('on'), ms);
 }
 let RS = null; window.addEventListener('resize', () => { clearTimeout(RS); RS = setTimeout(drawCharts, 150); });
+/* your Momentum screen (Factor Screener) can carry its own sort (sort by / order / top): it wins over Lists & sorting */
+function scrSort() { const m = CFG().mSort; if (m) Object.assign(SELC.mom, {key: m.key, dir: m.dir}, m.n > 0 ? {n: m.n} : {}); }
 function paintSel() {
   const lists = ['all'].concat((DATA && DATA.now && DATA.now.lists) || []);
   const row = (k, label) => {
-    const c = SELC[k];
-    return `<div class="selrow" data-k="${k}"><div class="sh"><b>${label}</b><span>from ${esc(scrName(k))}</span></div>
+    const c = SELC[k], ms = k === 'mom' ? CFG().mSort : null, lk = f => ms && (f !== 'n' || ms.n > 0) ? ' disabled title="Saved with your Momentum screen: change it there (Factor Screener → Momentum → Filters)"' : '';
+    return `<div class="selrow" data-k="${k}"><div class="sh"><b>${label}</b><span>from ${esc(scrName(k))}${ms ? ' · sort saved with that screen' : ''}</span></div>
       <div class="sg">
         <label class="f-list">List<select data-f="uni">${lists.map(u => `<option value="${esc(u)}"${u === c.uni ? ' selected' : ''}>${esc(uniName(u))}</option>`).join('')}</select></label>
-        <label class="f-sort">Sort by<select data-f="key">${SORT_KEYS.map(([v, t]) => `<option value="${v}"${v === c.key ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-        <label>Order<select data-f="dir"><option value="desc"${c.dir === 'desc' ? ' selected' : ''}>High → low</option><option value="asc"${c.dir === 'asc' ? ' selected' : ''}>Low → high</option></select></label>
-        <label>Top<input data-f="n" inputmode="numeric" placeholder="all" value="${c.n > 0 ? c.n : ''}" aria-label="How many stocks, blank = all"></label>
+        <label class="f-sort">Sort by<select data-f="key"${lk('key')}>${SORT_KEYS.map(([v, t]) => `<option value="${v}"${v === c.key ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Order<select data-f="dir"${lk('dir')}><option value="desc"${c.dir === 'desc' ? ' selected' : ''}>High → low</option><option value="asc"${c.dir === 'asc' ? ' selected' : ''}>Low → high</option></select></label>
+        <label>Top<input data-f="n"${lk('n')} inputmode="numeric" placeholder="all" value="${c.n > 0 ? c.n : ''}" aria-label="How many stocks, blank = all"></label>
       </div></div>`;
   };
   $('#sel').innerHTML = row('value', 'Value stocks') + row('mom', 'Momentum') + msRow() + epRow();
@@ -2304,6 +2306,7 @@ paintSplit();
       CACHE_V = (info && info.data) || 'x';
     } else CACHE_V = c.v;
     DATA = Object.assign({etf, daily: await dly}, sc);
+    scrSort();
     if (!perHas(PER) && TAB === 'back') await ensurePer(PER);
     else saveScreens();
     try { sessionStorage.setItem('pb_built', uid); } catch (e) {}
