@@ -2908,7 +2908,9 @@ const closeDrops = () => {                                 // outside click / Es
    (5 at most, in your account: the Screen bubbles, the phone's Screen list and "Selecting … for Portfolio Builder"). */
 const FL = {}, FCOMMIT = {};
 const fBase = (def, o) => Object.assign({}, def, (o && o.memory) || {});
-const usOf = key => (FF.us || []).filter(u => u.k === key);
+const usOf = key => (FF.us || []).filter(u => u.k === key).map(u => (key === 'momf' && momFix(u.st), u));   // a Momentum screen always carries a sort
+/* every Momentum screen has a sort (sk / sd): one saved without it (older screens) sorts like its table, Momentum score high → low */
+function momFix(st) { if (st && !['score','mom','pe','pb','mcap','cagr','vs52'].includes(st.sk)) { st.sk = 'mom'; st.sd = 'desc'; } return st; }
 const fUnset = v => v === '' || v == null || v === 0;                    // blank box and 0 both mean "no filter"
 const fSame = (a, b) => (fUnset(a) && fUnset(b)) || String(a) === String(b);
 const fIsOn = (st, def, p) => Object.entries(Object.assign({}, def, p.st)).every(([k, v]) => fSame(st[k], v));
@@ -3208,13 +3210,13 @@ function passVF(s, f) {
    ('u:<name>') or this visit's custom filters ('custom'; a new visit without them falls back to the default). Kept in your account. */
 function pbPick(key) {
   const isV = key === 'vf', raw = (isV ? FF.pbv : FF.pbm) || '', def = isV ? VF_DEF : MOM_DEF;
-  if (raw === 'custom' && FSS[key]) return {v: 'custom', name: 'Custom screen', label: 'your custom screen (this visit)', st: Object.assign({}, def, FSS[key])};
+  if (raw === 'custom' && FSS[key]) return {v: 'custom', name: 'Custom screen', label: 'your custom screen (this visit)', st: isV ? Object.assign({}, def, FSS[key]) : momFix(Object.assign({}, def, FSS[key]))};
   if (raw.startsWith('u:')) { const u = usOf(key).find(x => x.n === raw.slice(2)); if (u) return {v: raw, name: u.n, label: `your screen “${u.n}”`, st: Object.assign({}, def, u.st)}; }
   if (isV) {
     const p = VF_PRESETS.find(x => x.name === raw) || VF_PRESETS.find(x => x.name === 'Deep value');
     return {v: p.name === 'Deep value' ? '' : p.name, name: p.name, label: `the ${p.name} screen`, st: Object.assign({}, VF_DEF, p.st)};
   }
-  return {v: '', name: 'Momentum', label: 'the Momentum screen', st: Object.assign({}, MOM_DEF)};
+  return {v: '', name: 'Momentum', label: 'the Momentum screen', st: momFix(Object.assign({}, MOM_DEF))};
 }
 function pbvRow(key = 'vf') {
   if (!PRIMEF || EMBED) return;
@@ -3226,9 +3228,9 @@ function pbvRow(key = 'vf') {
   const d = document.createElement('div'); d.className = 'pbv';
   d.innerHTML = `<label>Selecting <select aria-label="${isV ? 'Value' : 'Momentum'} screen for Portfolio Builder">${opts.map(([v, t]) =>
     `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select> for Portfolio Builder <span>(default ${isV ? 'Deep value' : 'Momentum 70+'})</span></label>`
-    + (isV ? '' : (() => { const P0 = pbPick('momf'), sv = P0.st.sk ? `${PB_KEYS[P0.st.sk]}, ${P0.st.sd === 'asc' ? 'low → high' : 'high → low'}${+P0.st.sn > 0 ? ' · top ' + P0.st.sn : ''}` : 'its own Lists & sorting';
+    + (isV ? '' : (() => { const P0 = pbPick('momf'), sv = `${PB_KEYS[P0.st.sk]}, ${P0.st.sd === 'asc' ? 'low → high' : 'high → low'}${+P0.st.sn > 0 ? ' · top ' + P0.st.sn : ''}`;
         const now = FL.momf || FSS.momf, unsaved = now && now.sk && (now.sk !== P0.st.sk || (now.sd || 'desc') !== (P0.st.sd || 'desc'));
-        return `<span class="pbs"> · it sorts by <b>${esc(sv)}</b>${P0.st.sk ? ` (saved with ${esc(P0.name)})` : ''}${unsaved ? ` · <i>this page now sorts by ${esc(PB_KEYS[now.sk])}, ${now.sd === 'asc' ? 'low → high' : 'high → low'}: Filters → ${cur.startsWith('u:') ? 'Save to “' + esc(cur.slice(2)) + '”' : 'Save as new, then pick it here'} to use it</i>` : ''}</span>`; })());
+        return `<span class="pbs"> · it sorts by <b>${esc(sv)}</b> (saved with ${esc(P0.name)})${unsaved ? ` · <i>this page now sorts by ${esc(PB_KEYS[now.sk])}, ${now.sd === 'asc' ? 'low → high' : 'high → low'}: Filters → ${cur.startsWith('u:') ? 'Save to “' + esc(cur.slice(2)) + '”' : 'Save as new, then pick it here'} to use it</i>` : ''}</span>`; })());
   $('select', d).addEventListener('change', e => {
     const v = e.target.value, t = e.target.selectedOptions[0].textContent;
     if (isV) { if (v) FF.pbv = v; else delete FF.pbv; } else { if (v) FF.pbm = v; else delete FF.pbm; }
@@ -3577,16 +3579,17 @@ function allView() {
    the Filters button has every Value-screen filter (off) plus Max momentum. ---------- */
 /* sk / sd / sn: how Portfolio Builder (and the PF Builder check on the Portfolio page) sorts this screen's stocks and how many it
    takes. Saved with the screen (Save to … / Save as new). sk '' = PF Builder's own Lists & sorting. */
-const MOM_DEF = Object.assign({}, AF_DEF, {minMom:70, maxMom:'', maxCirc:5, sk:'', sd:'desc', sn:''});
+const MOM_DEF = Object.assign({}, AF_DEF, {minMom:70, maxMom:'', maxCirc:5, sk:'mom', sd:'desc', sn:''});
 const MOM_TBL_KEY = {score:'score', mom:'mom', pe:'pe', pb:'pb', mcap:'mcap', cagr:'cagr', vs52:'from52'};
 const momMain = st => vfMain(st) + fNum(st,'maxMom','Max momentum',{min:0,max:100,step:5})
-  + fSel(st,'sk','Portfolio Builder sorts by',[['', 'Its own (Lists & sorting)']].concat(Object.entries(PB_KEYS)))
-  + (st.sk ? fSel(st,'sd','Order',[['desc','High → low'],['asc','Low → high']]) + fNum(st,'sn','Top (blank = its own)',{min:1,step:1}) : '');
+  + fSel(momFix(st),'sk','Portfolio Builder sorts by',Object.entries(PB_KEYS))          // always a sort: PF Builder and the Portfolio check follow it
+  + fSel(st,'sd','Order',[['desc','High → low'],['asc','Low → high']]) + fNum(st,'sn','Top (blank = PF Builder’s own)',{min:1,step:1});
 let MOM_SG = null;                                        // the screen sort the Momentum table was last sorted by
 function momentumView() {
   setNav('momentum'); view.innerHTML = '';
   pbvRow('momf');
   const mf = filterBox({key:'momf', def:MOM_DEF, main: momMain, more: vfMore, moreKeys: vfMoreKeys()}, momentumView);
+  momFix(mf);                                                        // older screens / this visit's filters without a sort = Momentum high → low
   const hasMax = !unsetF(mf.maxMom) && +mf.maxMom > 0;
   const rows = V().filter(s => ok(s.momS) && s.cmp != null && passVF(s, mf) && (!hasMax || Math.round(s.momS) <= +mf.maxMom));   // same rounding as the column
   const lo = unsetF(mf.minMom) || !+mf.minMom ? 0 : +mf.minMom;
@@ -4276,7 +4279,7 @@ function pbCfg() {
   const V0 = pbPick('vf'), M0 = pbPick('momf');                       // the screens picked for PF Builder
   return {vf: V0.st, mf: M0.st, psu: FF.gf ? !!FF.gf.psu : true, semi: FF.gf ? !!FF.gf.semi : false, custom: !!(V0.v || M0.v || FF.gf),
     vName: V0.name, mName: M0.name, vLabel: V0.label, mLabel: M0.label,
-    mSort: M0.st.sk && PB_KEYS[M0.st.sk] ? {key: M0.st.sk, dir: M0.st.sd === 'asc' ? 'asc' : 'desc', n: +M0.st.sn > 0 ? Math.round(+M0.st.sn) : 0} : null};   // the screen's own sort (sk / sd / sn)
+    mSort: (momFix(M0.st), {key: M0.st.sk, dir: M0.st.sd === 'asc' ? 'asc' : 'desc', n: +M0.st.sn > 0 ? Math.round(+M0.st.sn) : 0})};   // always set: the check and PF Builder follow it   // the screen's own sort (sk / sd / sn)
 }
 const pbMomOk = (s, mf) => passVF(s, mf) && (unsetF(mf.maxMom) || !(+mf.maxMom > 0) || Math.round(s.momS) <= +mf.maxMom);
 window.pbCfg = pbCfg; window.pbMomOk = pbMomOk;
