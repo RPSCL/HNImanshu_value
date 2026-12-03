@@ -1439,6 +1439,8 @@ body.pf-mode #saveHtml,body.pf-mode #nav,body.pf-mode #meta{display:none!importa
 .chk-h{margin:14px 0 6px;font:700 12px var(--mono);letter-spacing:.4px;text-transform:uppercase;display:flex;align-items:center;gap:8px}
 .chk-h span{font-weight:600;color:var(--faint);border:1px solid var(--line);border-radius:99px;padding:0 7px;font-size:11px}
 .chk-h.out{color:var(--bad)} .chk-h.in{color:var(--good)}
+.chk-h.list{color:var(--brass);flex-wrap:wrap} .chk-h.list small{flex-basis:100%;font:400 11.5px var(--mono);color:var(--mute);text-transform:none;letter-spacing:0;margin-top:2px}
+.chk-st{margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap} .chk-held{color:var(--good);font-weight:600;font-size:12px} .chk-oth{color:var(--mute);font-size:12px}
 .chk-tw{border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:240px}
 table.chk-t{width:100%;border-collapse:collapse;font-size:13px}
 table.chk-t th,table.chk-t td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left}
@@ -1483,6 +1485,7 @@ table.chk-t td small.chk-why{white-space:normal;line-height:1.35;margin-top:3px;
 .exr .exrow label{display:flex;flex-direction:column;gap:4px;min-width:0}
 .exr .exrow label[hidden]{display:none}
 .exr .exrow label>span{font-size:12px;color:var(--mute)}
+.exr .exrow label>input[type=number]{height:36px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:600 13px var(--mono);width:100%}
 .exr .exrow select{height:36px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:500 13px var(--sans);width:100%}
 .exr .exrow small{font-size:11px;color:var(--mute)}
 .exr .ex-sum{margin:12px 0 4px}
@@ -4297,7 +4300,7 @@ window.pbCfg = pbCfg; window.pbMomOk = pbMomOk;
 /* sync: the rules were copied from PF Builder's 1Y adj ("Use these rules in my portfolio"). Then cad = how often each part is re-picked
    ({m: Momentum, v: Value, e: Index ETFs}: 'W' every weekly data date, or 1 / 2 / 3 / 6 / 12 months: the first weekly data date of
    the month), and a holding off its list is sold at the next re-pick at once (no 2-week wait), exactly as in the backtest. */
-const SB = () => { const b = Object.assign({buf: 20, band: 2, win: true, trl: 0, mk: 80, cad: null, sync: false}, FF.sb || {}); delete b.trail; return b; };
+const SB = () => { const b = Object.assign({buf: 20, band: 2, win: true, wp: 0, trl: 0, mk: 80, cad: null, sync: false}, FF.sb || {}); delete b.trail; return b; };
 /* ---------- market switch (Momentum) = builder.html MS_* / msCalc ----------
    Smallcap 250 weekly close vs its wk-week average: dn % below → every Momentum stock is sold and the money waits in 'to'
    (cash / bonds / Nifty / gold, or each week the strongest of the 4 by 0.5 x 6M + 0.5 x 12M); back when it closes up % above.
@@ -4338,7 +4341,7 @@ function exPlain(B) {
   return {
     repick: `Momentum ${pbEvery(cd.m)} · Value ${pbEvery(cd.v)} · Index ETFs ${pbEvery(cd.e)}. Between re-picks nothing is sold or bought.`,
     sold: `off its list at a re-pick: fails a screen limit${B.buf ? ` even loosened ${B.buf}%` : ''}, a hard limit (circuit days, value trap …), or ranks below the top N${B.band > 1 ? ' × ' + B.band : ''}.`,
-    never: [B.mk ? `momentum ≥ ${B.mk}` : '', B.win ? `in profit${B.trl ? ` (until ${B.trl}% below its high since bought)` : ' (never cut)'}` : ''].filter(Boolean).join(' · ') || 'nothing: every holding off its list is sold',
+    never: [B.mk ? `momentum ≥ ${B.mk}` : '', B.win ? `${+B.wp > 0 ? `more than ${+B.wp}% above its buy price` : 'in profit'}${B.trl ? ` (until ${B.trl}% below its high since bought)` : ' (never cut)'}` : ''].filter(Boolean).join(' · ') || 'nothing: every holding off its list is sold',
     etf: `Index ETFs: a pair slot holds the challenger when ${epTxt(epNorm(B.ep))}, else Gold; the always-held ETFs go only if they leave the index part.`,
     ms: msTxt(msNorm(B.ms))};
 }
@@ -4362,6 +4365,7 @@ async function pfExitOpen() {
     <div class="exg"><h4>Never sell</h4><div class="exrow">
       ${sel('mk', EX_MK, B.mk, v => +v ? `Momentum ≥ ${v}` : 'Off', 'Strong momentum')}
       ${sel('win', [1, 0], B.win ? 1 : 0, v => +v ? 'Yes, while in profit' : 'No', 'A winner')}
+      <label class="ex-tr"${B.win ? '' : ' hidden'}><span>Winner = more than</span><input type="number" name="wp" value="${+B.wp || 0}" min="0" max="500" step="1"><small>% above its buy price (0 = any profit)</small></label>
       <label class="ex-tr"${B.win ? '' : ' hidden'}><span>Unless it falls</span><select name="trl">${opts(EX_TR, B.trl, v => +v ? `${v}% off its high` : 'Never cut')}</select></label></div></div>
     <div class="exg"><h4>ETF pairs <small>${PB_PAIRS.map(p => p[0] + ' vs ' + p[1]).join(', ')}</small></h4><div class="exrow ms">
       <span>A pair slot holds the challenger when</span><input type="number" name="epk" value="${EP0.k}" min="0.1" max="2" step="0.05"><span>× its score beats Gold's</span>
@@ -4379,10 +4383,10 @@ async function pfExitOpen() {
     <div class="pf-btns"><button type="button" class="btn ghost" data-def>Defaults</button><button type="submit" class="btn primary">Save</button></div></form>`, {noFocus: true, cls: 'ex-box'});
   const f = $('form', w);
   const read = () => ({m: f.m.value === 'W' ? 'W' : +f.m.value, v: f.v.value === 'W' ? 'W' : +f.v.value, e: f.e.value === 'W' ? 'W' : +f.e.value,
-    buf: +f.buf.value, band: +f.band.value, mk: +f.mk.value, win: f.win.value === '1', trl: +f.trl.value,
+    buf: +f.buf.value, band: +f.band.value, mk: +f.mk.value, win: f.win.value === '1', wp: Math.max(0, +f.wp.value || 0), trl: +f.trl.value,
     ms: msNorm({on: f.mson.checked, dn: f.msdn.value, wk: f.mswk.value, to: f.msto.value, up: f.msup.value}),
     ep: epNorm({k: f.epk.value, pos: f.eppos.checked, gap: f.epgap.value})});
-  const show = () => { const x = read(), P = exPlain({buf: x.buf, band: x.band, mk: x.mk, win: x.win, trl: x.trl, cad: {m: x.m, v: x.v, e: x.e}, ms: x.ms});
+  const show = () => { const x = read(), P = exPlain({buf: x.buf, band: x.band, mk: x.mk, win: x.win, wp: x.wp, trl: x.trl, cad: {m: x.m, v: x.v, e: x.e}, ms: x.ms});
     f.mson.closest('.exrow').classList.toggle('off', !x.ms.on);
     { const E = (PB_ETF && PB_ETF.etf) || {}, sc = {}; Object.keys(E).forEach(k => { const m = E[k].mom || []; sc[k] = ok(m[1]) && ok(m[2]) ? 0.5 * m[1] + 0.5 * m[2] : null; });
       w.querySelector('.ex-epnow').innerHTML = Object.keys(E).length ? `Scores of ${esc(PB_ETF.asOf || '–')} (0.5 × 6M + 0.5 × 12-1M): ` + PB_PAIRS.map(([c, d]) => `${c} ${ok(sc[c]) ? fmt(sc[c], 1) : '–'} vs ${d} ${ok(sc[d]) ? fmt(sc[d], 1) : '–'} → <b class="i">${epWins(sc[c], sc[d], x.ep) ? c : d}</b>`).join(' · ') : 'ETF scores are not in yet.'; }
@@ -4390,17 +4394,17 @@ async function pfExitOpen() {
     w.querySelector('.ex-msnow:not(.ex-epnow)').innerHTML = !C ? 'Smallcap 250 weekly closes are not in yet (they come with the weekly price update).'
       : `Week of ${esc(PB_SW.dates[mi])}: Smallcap 250 ${fmt(C.cl[mi], 0)} · ${x.ms.wk}-week avg ${C.ma[mi] ? fmt(C.ma[mi], 0) : '–'} (${C.gap[mi] == null ? '–' : (C.gap[mi] > 0 ? '+' : '') + fmt(C.gap[mi], 1) + '%'}) → `
         + (C.out[mi] ? `<b class="o">OUT: Momentum waits in ${esc(C.to(mi))}</b>` : '<b class="i">IN: Momentum stocks</b>') + (x.ms.on ? '' : ' <i>(switch is off)</i>');
-    $('.ex-tr', w).hidden = !x.win;
+    w.querySelectorAll('.ex-tr').forEach(el => { el.hidden = !x.win; });
     ['m', 'v', 'e'].forEach(k => { const el = w.querySelector(`[data-due="${k}"]`); if (el) el.textContent = due(x[k]); });
     $('.ex-sum', w).innerHTML = `<b>In plain words</b><ul><li><span>Re-pick</span><div>${esc(P.repick)}</div></li><li><span>Sold when</span><div>${esc(P.sold)}</div></li>
       <li><span>Never sold</span><div>${esc(P.never)}.</div></li>${P.ms ? `<li><span>Switch</span><div>${esc(P.ms)}. Every Momentum stock is sold then, whatever the rules above.</div></li>` : ''}<li><span>ETFs</span><div>${esc(P.etf)}</div></li></ul>`; };
   f.addEventListener('change', show); show();
   $('[data-def]', w).addEventListener('click', () => { f.m.value = String(EX_CAD.m); f.v.value = String(EX_CAD.v); f.e.value = EX_CAD.e;
-    f.buf.value = '20'; f.band.value = '2'; f.mk.value = '80'; f.win.value = '1'; f.trl.value = '0';
+    f.buf.value = '20'; f.band.value = '2'; f.mk.value = '80'; f.win.value = '1'; f.wp.value = '0'; f.trl.value = '0';
     f.epk.value = EP_DEF.k; f.eppos.checked = EP_DEF.pos; f.epgap.value = EP_DEF.gap;
     f.mson.checked = false; f.msdn.value = MS_DEF.dn; f.mswk.value = MS_DEF.wk; f.msto.value = MS_DEF.to; f.msup.value = MS_DEF.up; show(); });
   f.addEventListener('submit', async e => { e.preventDefault(); const x = read();
-    FF.sb = Object.assign({}, SB(), {buf: x.buf, band: x.band, mk: x.mk, win: x.win, trl: x.trl, cad: {m: x.m, v: x.v, e: x.e}, ms: x.ms, ep: x.ep, sync: true,
+    FF.sb = Object.assign({}, SB(), {buf: x.buf, band: x.band, mk: x.mk, win: x.win, wp: x.wp, trl: x.trl, cad: {m: x.m, v: x.v, e: x.e}, ms: x.ms, ep: x.ep, sync: true,
       syncAt: new Date(Date.now() + 19800000).toISOString().slice(0, 10)});
     ffSave(); w._close(); toast('Exit rules saved: PF Builder → 1Y adj uses them too');
     await pfChkRefresh(); });
@@ -4546,6 +4550,11 @@ async function pfChkCalc() {
   const PC = pbCfg(), vN = PC.vName, mN = PC.mName;
   if (parts.includes('Value')) diff('Value', L.value, vN + ' · ' + pbSelTxt(L.C.value));
   if (parts.includes('Momentum')) diff('Momentum', L.mom, mN + ' · ' + pbSelTxt(L.C.mom));
+  /* today's whole list of each part, in list order: held in this part / held in another part / not held (the "New" rows) */
+  res.lists = [['Value', L.value, vN, L.C.value], ['Momentum', L.mom, mN, L.C.mom]].filter(([t]) => parts.includes(t)).map(([t, list, nm0, c0]) => {
+    const mine = new Set(has(t).map(r => r.sym));
+    return {part: t, name: nm0, c: c0, rows: list.map((sym, i) => ({sym, rank: i + 1, part: t,
+      held: mine.has(sym) ? 'part' : held.has(sym) ? (rows.find(r => r.sym === sym) || {}).remark || 'another part' : ''}))}; });
   if (parts.includes('ETF') || parts.includes('ETF pair')) {
     try { PB_ETF = await fetch('builder_etf.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : null) || PB_ETF; } catch (e) {}   // fetched every check: the weekly scores, never an old copy
     const E = (PB_ETF && PB_ETF.etf) || {}, sc = {};
@@ -4630,7 +4639,7 @@ async function pfChkCalc() {
     const o = openBy.get(x.sym), key0 = x.sym + '|' + x.part, mm = s0 && ok(s0.momS) ? s0.momS : null;
     if (B.mk > 0 && mm != null && mm >= B.mk) { x.stage = 'hold'; x.strong = true; x.why = `momentum ${Math.round(mm)} ≥ ${B.mk}: not touched · off the list: ` + x.why; return; }
     const pa = o ? pfPart(o, x.part) : null, avg = pa && ok(pa.avg) ? pa.avg : o && o.avg;   // this part's own buys
-    if (B.win && o && ok(o.ltp) && ok(avg) && o.ltp > avg) {
+    if (B.win && o && ok(o.ltp) && ok(avg) && (o.ltp / avg - 1) * 100 > (+B.wp || 0)) {   // a winner: more than wp % above its buy price (Exit rules)
       const peak = Math.max(+pk[key0] || 0, avg, o.ltp); pk[key0] = +peak.toFixed(2); pkSeen.add(key0);
       const off = (o.ltp / peak - 1) * 100;
       x.gain = (o.ltp / avg - 1) * 100; x.offPeak = off;
@@ -4773,6 +4782,13 @@ async function pfChkOpen() {
          + (SB().sync ? '' : tbl('Watch: 1st week outside', c.watch, 'watch', 'Outside the buffer this week: on the Sell list next week if it is still outside'))
          + tbl('Hold: off the list, but inside the buffer, strong momentum or a winner', c.hold, 'hold', 'Off today\'s buy list but still within the buffer, momentum at or above your limit, or in profit: no sell signal')
          : tbl('No longer on the list', c.out, 'out')}${TOP.names.size ? `<p class="chk-sub">Value holds ${TOP.h + (cnt.Value || 0)} of ${NV}: take <b>₹${fmt(TOP.take, 0)}</b> from each of your ${TOP.h} Value holdings (₹${fmt(TOP.take * TOP.h, 0)} in all; about ₹${fmt(TOP.ch, 0)} charges and ₹${fmt(TOP.tax, 0)} tax) and buy the new name${TOP.names.size > 1 ? 's' : ''} marked below.</p>` : ''}${tbl('New on the list (not held)', c.inn, 'in', 'Bought with the money its part\'s sales free up (as many as were sold), or, while Value holds fewer than its N, with an equal share taken from every Value holding; the rest are greyed out')}
+       ${(c.lists || []).map(Lp => { const nH = Lp.rows.filter(r => r.held === 'part').length, inn = new Map((c.inn || []).map(x => [x.part + '|' + x.sym, x]));
+         return `<h4 class="chk-h list">${esc(Lp.part)} list today <span>${Lp.rows.length}</span><small>${esc(Lp.name)} · ${esc(pbSelTxt(Lp.c))} · ${nH} held · ${Lp.rows.length - nH} not held</small></h4>`
+           + (Lp.rows.length ? `<div class="chk-tw"><table class="chk-t chk-lt"><thead><tr><th class="r">#</th><th>Stock</th><th class="r">${Lp.part === 'Momentum' ? 'Momentum' : 'Value score'}</th><th class="r">LTP ₹</th></tr></thead><tbody>${Lp.rows.map(r => {
+             const s0 = TODAY.get(r.sym) || {}, sc = Lp.part === 'Momentum' ? s0.momS : s0.score, px = pfLtp(r.sym), x = inn.get(Lp.part + '|' + r.sym);
+             const st = r.held === 'part' ? '<b class="chk-held">✓ Held</b>' : r.held ? `<span class="chk-oth">Held as ${esc(String(r.held).replace(/PF Builder\s*→\s*/g, ''))}</span>`
+               : `<button type="button" class="btn ghost sm chk-buy" data-chkbuy="${esc(r.sym)}" data-part="${esc(Lp.part)}"${x && tent(x) != null ? ` data-q="${tent(x)}"` : ''}>Buy</button>${x && x.wait ? `<small class="chk-why">at the re-pick (${esc(x.wait)})</small>` : ''}`;
+             return `<tr><td class="r">${r.rank}</td>${nm(r).replace(/<\/td>$/, '<div class="chk-st">' + st + '</div></td>')}<td class="r">${ok(sc) ? fmt(sc, 0) : '–'}</td><td class="r">${px > 0 ? fmt(px, 2) : '–'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="na">None.</p>'); }).join('')}
        <p class="chk-note">Lists change with the weekly data update. This is information only, not a recommendation to buy or sell.</p>`;
   const w = modal('PF Builder check', body, {noFocus: true, cls: 'chk-box'});
   const ex = w.querySelector('[data-exit]'); if (ex) ex.addEventListener('click', () => { w._close(); pfExitOpen(); });
