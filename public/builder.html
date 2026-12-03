@@ -99,6 +99,7 @@ h1{font:600 22px var(--sans);margin:20px 0 4px}
 .adjrow{display:flex;flex-wrap:wrap;gap:8px 14px}
 .adjrow label{display:flex;flex-direction:column;gap:4px;font:500 11.5px var(--mono);color:var(--mute)}
 .adjrow label.ck>span{display:flex;align-items:center;gap:6px}
+.adjrow .wpi input{width:64px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:600 12.5px var(--mono);padding:0 8px;outline:none}
 .adjrow select{height:32px;min-width:118px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:600 12.5px var(--mono);padding:0 8px;cursor:pointer;outline:none}
 .adjrow select:focus{border-color:var(--brass)}
 .adjrow input[type=checkbox]{accent-color:var(--brass);width:15px;height:15px;margin:0}
@@ -726,9 +727,11 @@ function msCalc(S, c) {
 }
 let ADJ = (() => { let v = {}; try { v = JSON.parse(lsGet('pb_adj2') || '{}') || {}; } catch (e) {}
   return {m: v.m === 'W' ? 'W' : ADJ_MOM.includes(+v.m) ? +v.m : 1, e: v.e === 'W' || v.e === undefined ? 'W' : ADJ_ETF.includes(+v.e) ? +v.e : 'W', v: v.v === 'W' ? 'W' : ADJ_VAL.includes(+v.v) ? +v.v : 3,
-    w: v.w === undefined ? true : !!v.w, t: ADJ_TR.includes(+v.t) ? +v.t : 0, mk: ADJ_MK.includes(+v.mk) ? +v.mk : 80,
+    w: v.w === undefined ? true : !!v.w, wp: wpNorm(v.wp), t: ADJ_TR.includes(+v.t) ? +v.t : 0, mk: ADJ_MK.includes(+v.mk) ? +v.mk : 80,
     tab: ['res', 'rules', 'how'].includes(v.tab) ? v.tab : 'res', own: !!v.own,
     buf: ADJ_BUF.includes(+v.buf) ? +v.buf : 20, band: ADJ_BAND.includes(+v.band) ? +v.band : 2, ms: msNorm(v.ms), ep: epNorm(v.ep)}; })();
+/* a winner = more than wp % above its buy price (0 = any profit) */
+function wpNorm(x) { const v = +x; return isFinite(v) && v > 0 ? Math.min(500, Math.round(v * 10) / 10) : 0; }
 const adjSave = () => { ADJ.own = true; lsSet('pb_adj2', JSON.stringify(ADJ)); adjApply(true); };   // a rule changed here = your portfolio's exit rules change too
 /* the exit rules live in your ACCOUNT (FF.sb: Portfolio → Exit rules). This page always starts from them; a change here saves them back.
    Rules set here before they were kept in the account (never applied) become the account's. */
@@ -737,7 +740,7 @@ function adjFromAccount() {
   if (!sb) return;
   if (!sb.sync && ADJ.own) { adjApply(true); return; }
   const cd = Object.assign({m: 1, v: 3, e: 'W'}, sb.cad || {}), cv = x => x === 'W' ? 'W' : +x;
-  Object.assign(ADJ, {m: cv(cd.m), v: cv(cd.v), e: cv(cd.e), mk: +sb.mk || 0, w: !!sb.win, t: +sb.trl || 0, buf: +sb.buf || 0, band: +sb.band || 1, ms: msNorm(sb.ms), ep: epNorm(sb.ep)});
+  Object.assign(ADJ, {m: cv(cd.m), v: cv(cd.v), e: cv(cd.e), mk: +sb.mk || 0, w: !!sb.win, wp: wpNorm(sb.wp), t: +sb.trl || 0, buf: +sb.buf || 0, band: +sb.band || 1, ms: msNorm(sb.ms), ep: epNorm(sb.ep)});
   lsSet('pb_adj2', JSON.stringify(ADJ));
 }
 /* Value holds at most N stocks: its "how many", or VAL_CAP when it is "all that pass". Below N, each new name is bought with money
@@ -894,7 +897,7 @@ function adjSleeve(F, G0, picks, opt, momOf) {
         const p = pos.get(s), q = px(s, j), cpu = p.b / p.u, mm = momOf ? momOf(j, s) : null, g = (q / cpu - 1) * 100;
         let why = P.why(s);
         if (opt.mk > 0 && num(mm) && mm >= opt.mk) { kept.push({sym: s, ret: g, why: `momentum ${Math.round(mm)} ≥ ${opt.mk}: not touched · off the list: ${why}`}); return; }
-        if (opt.win && q > cpu) {
+        if (opt.win && g > (opt.wp || 0)) {                            // a winner: more than wp % above its buy price
           const off = (q / p.peak - 1) * 100;
           if (!(opt.t > 0) || off > -opt.t) { kept.push({sym: s, ret: g, why: `winner +${fmt(g, 1)}%${opt.t > 0 ? `, ${off > -0.05 ? 'at its high' : fmt(-off, 1) + '% below its high'} (sold at ${opt.t}% below)` : ': never cut'} · off the list: ${why}`}); return; }
           why = `gave back ${fmt(-off, 1)}% from its high (trail ${opt.t}%) · ${why}`;
@@ -1001,7 +1004,7 @@ function adjRun(F0, part) {
       why: s => { const w = wy[s] || {}; return `circuit ${w.c == null ? '–' : w.c}d · ` + (w.w || rankWhy(SELC.mom, rk, s)); },
       inWhy: Object.fromEntries(strictL.map((x, i) => [x.sym, `#${i + 1} · momentum ${num(x.mom) ? Math.round(x.mom) : '–'} · circuit ${num(x.circ) ? x.circ : '–'}d`]))}; };
   const one = part !== 'all' && sh[part] > 0, F = one ? F0 * sh[part] : F0, w = k => one ? (k === part ? 1 : 0) : sh[k];
-  const opt = {win: ADJ.w, t: ADJ.t, mk: ADJ.mk, buf: ADJ.buf, band: ADJ.band};
+  const opt = {win: ADJ.w, wp: wpNorm(ADJ.wp), t: ADJ.t, mk: ADJ.mk, buf: ADJ.buf, band: ADJ.band};
   const SV = adjSleeve(F0 * sh.value, vGrid, vPick, Object.assign({N: valCap()}, opt), (j, s) => mmAt(mjOf(vGrid[j].date))[s]);
   const mmW = d => { let k = 52; M.weekDates.forEach((x, w) => { if (w >= 1 && x <= d && w < k) k = w; }); return ((A.atW || {})[k] || {}).mm || {}; };   // the week on / before a date
   const sw = MSC && mWk ? {at: d => { const i = MSC.at(d); return i < 0 ? {out: false} : {out: MSC.out[i], to: MSC.to(i),
@@ -1034,12 +1037,12 @@ const backSyms = () => PER === 'ADJ' ? adjSyms() : (L => [...L.value, ...L.mom].
 let ENG_WIN = null, ADJ_ASK = false, ADJ_RULES = null;
 const accSB = () => { try { return ENG_WIN ? JSON.parse(ENG_WIN.eval('JSON.stringify(SB())')) : null; } catch (e) { return null; } };
 const adjSame = sb => !!(sb && sb.sync && sb.cad && String(sb.cad.m) === String(ADJ.m) && String(sb.cad.v) === String(ADJ.v) && String(sb.cad.e) === String(ADJ.e)
-  && +sb.mk === +ADJ.mk && !!sb.win === !!ADJ.w && (+sb.trl || 0) === (+ADJ.t || 0) && +sb.buf === +ADJ.buf && +sb.band === +ADJ.band
+  && +sb.mk === +ADJ.mk && !!sb.win === !!ADJ.w && wpNorm(sb.wp) === wpNorm(ADJ.wp) && (+sb.trl || 0) === (+ADJ.t || 0) && +sb.buf === +ADJ.buf && +sb.band === +ADJ.band
   && JSON.stringify(msNorm(sb.ms)) === JSON.stringify(msNorm(ADJ.ms)) && JSON.stringify(epNorm(sb.ep)) === JSON.stringify(epNorm(ADJ.ep)));
 /* the 1Y adj rules → your account (FF.sb): Portfolio → Exit rules and the PF Builder check read them */
 async function adjApply(quiet) {
   const w = ENG_WIN || await engine();
-  const sb = Object.assign(JSON.parse(w.eval('JSON.stringify(SB())')), {buf: ADJ.buf, band: ADJ.band, mk: ADJ.mk, win: ADJ.w, trl: ADJ.t, cad: {m: ADJ.m, v: ADJ.v, e: ADJ.e}, ms: msNorm(ADJ.ms), ep: epNorm(ADJ.ep), sync: true,
+  const sb = Object.assign(JSON.parse(w.eval('JSON.stringify(SB())')), {buf: ADJ.buf, band: ADJ.band, mk: ADJ.mk, win: ADJ.w, wp: wpNorm(ADJ.wp), trl: ADJ.t, cad: {m: ADJ.m, v: ADJ.v, e: ADJ.e}, ms: msNorm(ADJ.ms), ep: epNorm(ADJ.ep), sync: true,
     syncAt: new Date(Date.now() + 19800000).toISOString().slice(0, 10)});
   const all = JSON.parse(w.eval(`FF.sb = ${JSON.stringify(sb)}; FF._at = Date.now(); lsSet('ff', JSON.stringify(FF)); JSON.stringify(FF)`));
   try { if (window.hniStore && window.hniStore.saveFF) await window.hniStore.saveFF(all); if (!quiet) toast('Saved as your portfolio\'s exit rules.', 5000); }
@@ -1061,7 +1064,7 @@ function paintAdj(fund) {
       <label title="A holding off a top-N list is kept while it still ranks within N × this"><span>Ranked within</span>${opt('adjN', ADJ_BAND, ADJ.band, v => v === 1 ? 'top N (no band)' : `top N × ${v}`)}</label></div></div>
     <div class="adjgrp"><h4>Never sell</h4><div class="adjrow">
       <label title="A stock with this momentum score or more is never sold (Value and Momentum)"><span>Momentum ≥</span>${opt('adjK', ADJ_MK, ADJ.mk, v => v ? String(v) : 'off')}</label>
-      <label class="ck" title="A holding in profit is never sold, unless you pick a fall from its highest price since bought"><span><input type="checkbox" id="adjW"${ADJ.w ? ' checked' : ''}> A winner (in profit)</span>${ADJ.w ? opt('adjT', ADJ_TR, ADJ.t, v => v ? `unless ${v}% off its high` : 'never') : ''}</label></div></div>
+      <label class="ck" title="A holding more than this % above its buy price (0 = any profit) is never sold, unless you pick a fall from its highest price since bought"><span><input type="checkbox" id="adjW"${ADJ.w ? ' checked' : ''}> A winner: more than</span>${ADJ.w ? `<span class="wpi"><input type="number" id="adjP" min="0" max="500" step="1" value="${wpNorm(ADJ.wp)}"> % up (0 = any profit)</span>` + opt('adjT', ADJ_TR, ADJ.t, v => v ? `unless ${v}% off its high` : 'never') : ''}</label></div></div>
     <div class="adjact"><span class="adjsync ${same ? 'on' : ''}">${same ? '✓ Your portfolio\'s exit rules (Portfolio → Exit rules): a change here changes them there too' : !asb ? 'Your portfolio\'s exit rules are loading…' : 'Not saved to your portfolio yet'}</span>
         ${same || !asb ? '' : '<button type="button" class="btn sm primary" id="adjUse">Save as my exit rules</button>'}
         <button type="button" class="btn sm" id="adjRef" title="Load the latest month-by-month prices and daily closes and build this backtest again">Refresh</button></div>
@@ -1158,7 +1161,7 @@ function adjRulesHtml(sb, mEv, vEv, eEv) {
   const per = v => v === 'W' ? 'every week' : v === 1 ? 'every month' : `every ${v} months`;
   let RU = null; try { RU = ENG_WIN ? JSON.parse(ENG_WIN.pbRulesAll(ADJ.buf)) : null; } catch (e) {}
   const lim = rows => rows && rows.length ? `<table class="adjr"><thead><tr><th>Limit</th><th>To buy</th><th>Sold</th></tr></thead><tbody>${rows.map(x => `<tr${x.hard ? ' class="hard"' : ''}><td>${esc(x.lab)}${x.hard ? ' <i>hard</i>' : ''}</td><td>${esc(x.buy)}</td><td>${esc(x.sell)}</td></tr>`).join('')}</tbody></table>` : '<p class="na">No limits in this screen.</p>';
-  const never = `<li><b>Never sold</b>${ADJ.mk ? ` momentum ≥ ${ADJ.mk}` : ''}${ADJ.mk && ADJ.w ? ', or' : ''}${ADJ.w ? ` in profit${ADJ.t ? ` (until it is ${ADJ.t}% below its highest price since bought)` : ' (never cut a winner)'}` : ''}${!ADJ.mk && !ADJ.w ? ' – (protection off)' : ''}.</li>`;
+  const never = `<li><b>Never sold</b>${ADJ.mk ? ` momentum ≥ ${ADJ.mk}` : ''}${ADJ.mk && ADJ.w ? ', or' : ''}${ADJ.w ? ` ${wpNorm(ADJ.wp) ? `more than ${wpNorm(ADJ.wp)}% up` : 'in profit'}${ADJ.t ? ` (until it is ${ADJ.t}% below its highest price since bought)` : ' (never cut a winner)'}` : ''}${!ADJ.mk && !ADJ.w ? ' – (protection off)' : ''}.</li>`;
   const card = (k, title, ev, rows, extra) => { const c = SELC[k];
     return `<div class="adjrc"><h3>${title}</h3><ul>
       <li><b>Re-picked</b> ${per(ev)}${ev === 'W' ? ' (each weekly data date)' : ' (the month\'s first trading session)'}. Between re-picks nothing is sold or bought.</li>
@@ -2154,6 +2157,7 @@ $('#out').addEventListener('click', async e => {
 $('#out').addEventListener('change', async e => {
   if (e.target.id === 'chPart') { CHP = e.target.value; lsSet('pb_chpart', CHP); paint(); }
   if (e.target.id === 'adjW') { ADJ.w = e.target.checked; adjSave(); paint(); return; }
+  if (e.target.id === 'adjP') { ADJ.wp = wpNorm(e.target.value); adjSave(); paint(); return; }   // winner % : the backtest runs again
   if (e.target.id === 'adjB') { ADJ.buf = +e.target.value; adjSave(); DATA.adj = null; try { await ensurePer('ADJ'); } catch (x) {} paint(); return; }
   if (e.target.id === 'adjN') { ADJ.band = +e.target.value; adjSave(); paint(); return; }
   if (e.target.id === 'adjT' || e.target.id === 'adjK') { ADJ[e.target.id === 'adjT' ? 't' : 'mk'] = +e.target.value; adjSave(); paint(); return; }
