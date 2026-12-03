@@ -1,0 +1,87 @@
+name: Apply update zip
+# Upload a .zip into the update/ folder (GitHub → update → Add file → Upload files). This bot then:
+#   1. unzips it into the repo: every file goes to its own path (fundamentals.py → root, public/builder.html → public/ …)
+#   2. deletes the zip from update/
+#   3. commits that and starts "Smart Build & Deploy" with mode -1 (build + push / deploy)
+# Files under .github/workflows/ inside a zip are NOT applied (GitHub does not let a bot change workflows): upload those by hand.
+run-name: "Apply update: ${{ github.event.head_commit.message || 'manual run' }}"
+
+on:
+  push:
+    branches: [main]
+    paths: ['update/**.zip', 'update/**.ZIP']
+  workflow_dispatch:
+
+permissions:
+  contents: write     # commit the unzipped files and the zip's removal
+  actions: write      # start Smart Build & Deploy
+
+concurrency:
+  group: apply-update
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Unzip into place
+        id: unzip
+        run: |
+          python3 - <<'PY'
+          import os, sys, zipfile, glob, posixpath
+          zips = sorted(glob.glob('update/*.zip') + glob.glob('update/*.ZIP'))
+          if not zips:
+              print('No zip in update/: nothing to do'); open(os.environ['GITHUB_OUTPUT'], 'a').write('applied=0\n'); sys.exit(0)
+          names, total = [], 0
+          for z in zips:
+              print(f'== {z}')
+              with zipfile.ZipFile(z) as zf:
+                  mem = [m for m in zf.infolist() if not m.is_dir() and not m.filename.startswith('__MACOSX/')
+                         and posixpath.basename(m.filename) not in ('.DS_Store', 'Thumbs.db')]
+                  paths = [m.filename.replace('\\', '/') for m in mem]
+                  # a zip of one folder (v93/fundamentals.py …) whose folder is not a repo folder: drop that folder
+                  tops = {p.split('/', 1)[0] for p in paths}
+                  strip = len(tops) == 1 and all('/' in p for p in paths) and not os.path.isdir(next(iter(tops)))
+                  for m, p in zip(mem, paths):
+                      if strip: p = p.split('/', 1)[1]
+                      p = posixpath.normpath(p)
+                      if p.startswith(('/', '../')) or p == '..' or p.startswith('.git/'):
+                          print(f'   skipped (unsafe path): {m.filename}'); continue
+                      if p.startswith('.github/workflows/'):
+                          print(f'   skipped (workflow: upload it by hand): {p}'); continue
+                      if p.startswith('update/'):
+                          print(f'   skipped (inside update/): {p}'); continue
+                      d = os.path.dirname(p)
+                      if d: os.makedirs(d, exist_ok=True)
+                      with zf.open(m) as src, open(p, 'wb') as dst: dst.write(src.read())
+                      print(f'   {p}'); total += 1
+              os.remove(z); names.append(os.path.basename(z))
+          print(f'{total} file(s) from {len(names)} zip(s)')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as o:
+              o.write('applied=1\n'); o.write('names=' + ', '.join(names) + '\n')
+          PY
+
+      - name: Commit and push
+        if: steps.unzip.outputs.applied == '1'
+        run: |
+          git config user.name  "update-bot"
+          git config user.email "update-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Update from ${{ steps.unzip.outputs.names }} [skip ci]"
+          for i in 1 2 3 4 5; do
+            git push origin HEAD:main && exit 0
+            echo "push failed (another run committed?): rebasing and retrying"; sleep $((i * 10))
+            git pull --rebase origin main || exit 1
+          done
+          exit 1
+
+      - name: Build + deploy (Smart Build & Deploy, mode -1)
+        if: steps.unzip.outputs.applied == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run cron.yml --ref main -f force_full=-1
