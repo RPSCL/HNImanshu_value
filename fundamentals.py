@@ -2103,6 +2103,8 @@ __AUTH_HDR__<nav id="nav">
 .pbv label{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
 .pbv select{height:30px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:600 12px var(--mono);padding:0 8px;cursor:pointer}
 .pbv select:focus{outline:none;border-color:var(--brass)}
+.pbdiff{margin-top:8px;padding:8px 10px;border:1px solid var(--brass);border-radius:8px;color:var(--ink);font:500 12px var(--mono);line-height:1.6}
+.pbdiff b{color:var(--brass)} .pbdiff span{color:var(--mute)} .pbdiff .pbdb{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .pbv .pbs{font:500 12px var(--mono);color:var(--faint)} .pbv .pbs b{color:var(--mute)} .pbv .pbs i{color:var(--brass);font-style:normal}
 .pbv span{font-size:11px}
 body.pf-mode .uni-hint{display:none!important}
@@ -3238,6 +3240,33 @@ function pbvRow(key = 'vf') {
     const v = e.target.value, t = e.target.selectedOptions[0].textContent;
     if (isV) { if (v) FF.pbv = v; else delete FF.pbv; } else { if (v) FF.pbm = v; else delete FF.pbm; }
     ffSave(); toast(`Portfolio Builder now picks its ${isV ? 'Value' : 'Momentum'} stocks with ${t}` + (v === 'custom' ? ': only for this visit' : ''));
+  });
+  /* the filters on this page vs the screen PF Builder uses: PF Builder (and the Portfolio check) take the SCREEN's filters, so say
+     plainly which ones differ (e.g. a dividend-yield limit saved with the screen), with one click to make them the same */
+  Promise.resolve().then(() => {                                       // after this page's filter box has set FL (first visit too)
+  const P1 = pbPick(key), now0 = FL[key] || FSS[key];
+  if (now0 && P1.v !== 'custom' && d.isConnected) {
+    const scr = Object.assign({}, def, P1.st), pg = Object.assign({}, def, now0);
+    if (!isV) { momFix(scr); momFix(pg); }
+    const fv = (k, v) => typeof v === 'boolean' ? (v ? 'on' : 'off') : fUnset(v) ? 'off' : String(v);
+    const dk = Object.keys(def).filter(k => !['sk', 'sd', 'sn'].includes(k) && !fSame(scr[k], pg[k]));
+    if (dk.length) {
+      const nm1 = k => PB_LAB[k] || ({trap: 'Value-trap filter', graham: 'Graham PE × PB', minMcap: 'Min Mcap', maxMcap: 'Max Mcap', maxPrem: 'Premium', minOe: 'Owner earnings'})[k] || k;
+      const pd = document.createElement('div'); pd.className = 'pbdiff';
+      pd.innerHTML = `<b>Portfolio Builder uses ${esc(P1.label)}, not the filters on this page.</b> They differ: `
+        + dk.map(k => `${esc(nm1(k))} <span>${esc(fv(k, scr[k]))} there</span> · <span>${esc(fv(k, pg[k]))} here</span>`).join(' &nbsp;|&nbsp; ')
+        + `<span class="pbdb">${P1.v.startsWith('u:') ? `<button type="button" class="btn ghost sm" data-pbsave>Save this page's filters to “${esc(P1.name)}”</button>` : ''}`
+        + `<button type="button" class="btn ghost sm" data-pbload>Show “${esc(P1.name)}” here</button></span>`;
+      const rr = () => (isV ? valueView : momentumView)();
+      const sv = $('[data-pbsave]', pd); if (sv) sv.addEventListener('click', () => {
+        const u = (FF.us || []).find(x => x.k === key && x.n === P1.name); if (!u) return;
+        u.st = Object.assign({}, pg); u.at = Date.now(); FSN[key] = u.n; ffSave(); rr(); toast(`Saved to “${u.n}”: Portfolio Builder and the Portfolio check use it`); });
+      $('[data-pbload]', pd).addEventListener('click', () => {
+        FL[key] = Object.assign({}, scr); if (P1.v.startsWith('u:')) FSN[key] = P1.name; else delete FSN[key];
+        FSS[key] = Object.assign({}, FL[key]); fssSave(); rr(); });
+      d.appendChild(pd);
+    }
+  }
   });
   view.appendChild(d);
 }
