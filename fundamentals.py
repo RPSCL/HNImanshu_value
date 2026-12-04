@@ -1359,6 +1359,9 @@ body.day .toggle-thumb{transform:translateX(16px)}
 .pf-ico.del{font-size:18px}
 .pf-ico.del:hover{color:var(--bad);background:var(--badbg)}
 .pf-acts2{display:inline-flex;gap:2px}
+.pf-split{font:500 11px var(--mono);color:var(--brass);margin-top:2px}
+.no-tw{overflow-x:auto;margin:6px 0 4px} .no-tr{width:100%;border-collapse:collapse;font:500 12.5px var(--mono)} .no-tr th{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.no-tr .pf-src{font-size:10.5px;white-space:normal} .no-tr td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:top} .no-tr td.r,.no-tr th.r{text-align:right} .no-tr .na{font-size:11px} .no-td{margin:4px 0 10px} .no-td summary{cursor:pointer;color:var(--mute);font:500 12px var(--mono)}
 .pf-lock{display:inline-block;padding:3px 8px;font-size:12px;opacity:.6;cursor:help}
 .pf-rm{border:1px solid var(--line);background:transparent;color:var(--mute);font:600 11px var(--mono);padding:3px 9px;border-radius:6px;cursor:pointer;white-space:nowrap}
 .pf-rm:hover{border-color:var(--bad);color:var(--bad);background:var(--badbg)}
@@ -4022,9 +4025,13 @@ const arr = v => v == null || !v ? '' : `<i class="pf-ar ${v > 0 ? 'up' : 'dn'}"
 const plain = (v, d = 0) => v == null ? '–' : `${arr(v)}${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v), d)}`;
 const pctTxt = (v, d = 2) => v == null ? '' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v), d)}%`;
 const pfSymCell = r => r.known ? symCell(r) : `<b>${esc(r.sym)}</b> <span class="na" title="Not in NIFTY 500 / Smallcap 500 / Microcap 250, so no price or scores (valued at cost)">not in list</span>`;
+/* a holding bought for 2+ parts (e.g. Value and Momentum): today's qty of each, in proportion to what each part bought */
+function pfSplit(r) { const tq = (r && r.tq) || {}, k = Object.keys(tq).filter(x => tq[x] > 0), sum = k.reduce((a, x) => a + tq[x], 0);
+  if (!(k.length > 1 && sum > 0 && r.qty > 0)) return '';
+  let left = Math.round(r.qty); return k.map((x, i) => { const q = i === k.length - 1 ? left : Math.round(r.qty * tq[x] / sum); left -= q; return `${x} ${fmt(q, 0)}`; }).join(' · '); }   // the parts add up to the holding
 const pnlCell = r => r.priced ? `${signed(r.pnl)} <small class="${r.pnl >= 0 ? 'up' : 'dn'}">${r.pnlPct > 0 ? '+' : ''}${fmt(r.pnlPct, 1)}%</small>` : NA;
 const PFC = {
-  edit: {k:'edit', label:'', noCsv:1, v:r => null, f:r => `<button type="button" class="pf-ico" data-trade="${esc(r.sym)}" title="Buy or sell ${esc(r.sym)}" aria-label="Buy or sell ${esc(r.sym)}">✎</button>`},
+  edit: {k:'edit', label:'', noCsv:1, v:r => null, f:r => `<button type="button" class="pf-ico" data-trade="${esc(r.sym)}" title="Buy or sell ${esc(r.sym)}${pfSplit(r) ? ' · held as ' + esc(pfSplit(r)) : ''}" aria-label="Buy or sell ${esc(r.sym)}">✎</button>`},
   sym: Object.assign({}, C.sym, {f: r => pfSymCell(r) + (r.known || r.name !== r.sym ? `<div class="pf-co">${esc(r.name)}</div>` : '')}),
   qty: {k:'qty', label:'Qty', v:r => r.qty, f:r => fmt(r.qty, 0)},
   avg: {k:'avg', label:'Avg ₹', tip:'Average buy price', v:r => r.avg, f:r => fmt(r.avg, 2)},
@@ -4037,8 +4044,8 @@ const PFC = {
   vd: {k:'vd', label:'Checklist', tip:'Checklist light (green / amber / red) and its score: tap the stock name to see every check. Not investment advice.', v:r => r.vd ? r.vd.pct : null, x:r => r.vd ? r.vd.label + ' ' + Math.round(r.vd.pct) + '%' : '', f:r => r.vd ? vdChip(r.vd) : pfIsEtf(r.sym, r.name) ? etfChip() : NA},
   score: Object.assign(pfKnown(C.score), {label:'Score'}), mom: Object.assign(pfKnown(C.mom), {label:'Mom.'}), trend: pfKnown(C.trend), flags: pfKnown(C.flags),
   ind: pfKnown(C.ind), name: pfKnown(Object.assign({}, C.name, {f: s => `<span class="co">${esc(s.name)}</span>`})),
-  msym: Object.assign({}, C.sym, {f: r => pfSymCell(r) + `<div class="pf-co">${fmt(r.qty, 0)} @ ${fmt(r.avg, 2)}</div>` + (r.remark ? `<div class="pf-src">${esc(r.remark)}</div>` : '')}),
-  rem: {k:'rem', label:'Remark', l:1, tip:'Where the stock was added from: PF Builder (its part) or Self (picked by you). Sorted by type: ETF, Value, Momentum, Self', v:r => pfRemKey(r.remark), f:r => r.remark ? `<span class="pf-src">${esc(r.remark)}</span>` : NA},
+  msym: Object.assign({}, C.sym, {f: r => pfSymCell(r) + `<div class="pf-co">${fmt(r.qty, 0)} @ ${fmt(r.avg, 2)}</div>` + (r.remark ? `<div class="pf-src">${esc(r.remark)}</div>` : '') + (pfSplit(r) ? `<div class="pf-split">${esc(pfSplit(r))}</div>` : '')}),
+  rem: {k:'rem', label:'Remark', l:1, tip:'Where the stock was added from: PF Builder (its part) or Self (picked by you). Sorted by type: ETF, Value, Momentum, Self', v:r => pfRemKey(r.remark), f:r => (r.remark ? `<span class="pf-src">${esc(r.remark)}</span>` : NA) + (pfSplit(r) ? `<div class="pf-split">${esc(pfSplit(r))}</div>` : '')},
   /* closed positions */
   csym: Object.assign({}, C.sym, {f: pfSymCell}),
   cqty: {k:'cq', label:'Qty', v:r => r.sQty, f:r => fmt(r.sQty, 0)},
@@ -4203,12 +4210,12 @@ function portfolioView() {
   pfPanel(L, 'Holdings', open.length, makeTable('pf', hCols, open, {sortKey:'val', sortDir:-1, search:!phone || open.length > 6, noIndex:true, csv:() => 'Portfolio_holdings'}));
   if (!open.length) L.querySelector('tbody').innerHTML = `<tr><td class="l na" colspan="13">No open holdings. Start with <b>Pay in</b> (your opening cash), then <b>+ Buy / Sell</b> — or tap the bag next to any industry name on the other tabs.</td></tr>`;
   pfNewsPanel(RT, open.map(r => r.sym));
-  pfPanel(RT, 'Closed', closed.length, makeTable('pfc', phone ? [PFC.csym, PFC.net, PFC.rm] : [PFC.csym, PFC.cqty, PFC.cpx, PFC.net, PFC.closed, PFC.rm],
+  pfPanel(RT, 'Closed', closed.length, makeTable('pfc', phone ? [PFC.rm, PFC.csym, PFC.net] : [PFC.rm, PFC.csym, PFC.cqty, PFC.cpx, PFC.net, PFC.closed],
     closed, {sortKey:'closed', sortDir:-1, noIndex:true, csv:() => 'Portfolio_closed'}));
   if (!closed.length) RT.querySelector('tbody').innerHTML = '<tr><td class="l na" colspan="5">Stocks you sell fully move here; the money goes back to Cash.</td></tr>';
   const ledRows = R.led.map(l => ({x: l.x, cash: l.cash, sym: l.x.sym || '', name: '', ind: '',
     amt: l.x.t === 'in' ? l.x.amt : l.x.t === 'out' ? -l.x.amt : l.x.t === 'buy' ? -(l.x.qty * l.x.px + (l.x.ch || 0)) : l.x.qty * l.x.px - (l.x.ch || 0)})).reverse();
-  pfPanel(RT, 'Transactions', ledRows.length, makeTable('pft', phone ? [TXC.mtype, TXC.mwhat, TXC.amt, TXC.act] : [TXC.date, TXC.type, TXC.what, TXC.src, TXC.amt, TXC.act],
+  pfPanel(RT, 'Transactions', ledRows.length, makeTable('pft', phone ? [TXC.act, TXC.mtype, TXC.mwhat, TXC.amt] : [TXC.act, TXC.date, TXC.type, TXC.what, TXC.src, TXC.amt],   // ✎ × first: always in view
     ledRows, {noIndex:true, csv:() => 'Portfolio_transactions'}));
   const tb = RT.querySelectorAll('.tbar')[1];
   if (tb && ledRows.length) tb.querySelector('.pf-h').insertAdjacentHTML('afterend', '<button type="button" class="pf-rm all" id="pfWipe" title="Delete every entry in your portfolio">Delete all</button>');
@@ -5178,6 +5185,39 @@ document.addEventListener('click', e => {
   e.preventDefault(); e.stopPropagation();
   newsOverlay(a.dataset.news);
 }, true);
+/* the stock popup: every round you held it (entry → exit, open one too) and each buy / sell, with the P&L of every sale
+   (average cost, as the Portfolio counts it) */
+function pfTradesHtml(sym) {
+  const T = pfSorted((PF.txns || []).filter(x => x.sym === sym && (x.t === 'buy' || x.t === 'sell')));
+  if (!T.length) return '';
+  const rounds = [], rows = []; let r = null, qty = 0, cost = 0;
+  for (const x of T) {
+    const q = +x.qty || 0, px = +x.px || 0, ch = +x.ch || 0;
+    if (x.t === 'buy') {
+      if (!r) { r = {d0: x.date, d1: '', bq: 0, ba: 0, sq: 0, sa: 0, pl: 0, ch: 0, src: []}; rounds.push(r); }
+      qty += q; cost += q * px; r.bq += q; r.ba += q * px; r.ch += ch; const sr = pfSrcOf(x); if (!r.src.includes(sr)) r.src.push(sr);
+      rows.push({x, src: sr, pl: null});
+    } else {
+      const avg = qty ? cost / qty : 0, qq = Math.min(q, qty), pl = (px - avg) * qq;
+      cost -= avg * qq; qty -= qq;
+      if (r) { r.sq += qq; r.sa += qq * px; r.pl += pl; r.ch += ch; }
+      rows.push({x, avg, pl, pct: avg ? (px / avg - 1) * 100 : null});
+      if (qty < 1e-9) { qty = 0; cost = 0; if (r) r.d1 = x.date; r = null; }
+    }
+  }
+  const ltp = pfLtp(sym), pc = (v, d = 1) => v == null ? '' : ` <small class="${v >= 0 ? 'up' : 'dn'}">${v > 0 ? '+' : ''}${fmt(v, d)}%</small>`;
+  const rTab = rounds.map(o => {
+    const open = !o.d1, ab = o.bq ? o.ba / o.bq : null, as = o.sq ? o.sa / o.sq : null, left = o.bq - o.sq;
+    const upl = open && ltp != null && ab ? (ltp - ab) * left : null;
+    return `<tr><td>${esc(o.d0 || '')}<div class="pf-src">${esc(o.src.join(' · ').replace(/PF Builder\s*→\s*/g, 'PB → '))}</div></td><td>${open ? '<b class="up">open</b>' : esc(o.d1)}</td><td class="r">${fmt(o.bq, 0)}</td><td class="r">${fmt(ab, 2)}</td>
+      <td class="r">${as != null ? fmt(as, 2) : open && ltp != null ? `<span class="na">LTP ${fmt(ltp, 2)}</span>` : '–'}${open && o.sq > 0 ? `<div class="na">${fmt(left, 0)} still held</div>` : ''}</td>
+      <td class="r">${o.sq ? signed(o.pl - (open ? 0 : o.ch)) + pc(o.sa && ab ? (as / ab - 1) * 100 : null) : ''}${upl != null ? `<div${o.sq ? ' class="na"' : ''}>${o.sq ? 'open ' : ''}${signed(upl)}${pc((ltp / ab - 1) * 100)}</div>` : ''}</td></tr>`; }).join('');
+  const tTab = rows.slice().reverse().map(o => `<tr><td>${esc(o.x.date || '')}${o.x.t === 'buy' ? `<div class="pf-src">${esc(o.src.replace(/PF Builder\s*→\s*/g, 'PB → '))}</div>` : ''}</td><td><span class="pf-t ${o.x.t}">${TX_LABEL[o.x.t]}</span></td><td class="r">${fmt(o.x.qty, 0)}</td><td class="r">${fmt(o.x.px, 2)}</td>
+      <td class="r">${o.x.t === 'sell' ? signed(o.pl) + pc(o.pct) + `<div class="na">avg cost ${fmt(o.avg, 2)}</div>` : ''}</td></tr>`).join('');
+  return `<div class="no-g">Your trades</div>
+    <div class="no-tw"><table class="no-tr"><thead><tr><th>Entry</th><th>Exit</th><th class="r">Qty</th><th class="r">Buy ₹</th><th class="r">Sell ₹</th><th class="r">P&amp;L ₹</th></tr></thead><tbody>${rTab}</tbody></table></div>
+    <details class="no-td"><summary>Every buy and sell (${rows.length})</summary><div class="no-tw"><table class="no-tr"><thead><tr><th>Date</th><th>Type</th><th class="r">Qty</th><th class="r">Price ₹</th><th class="r">P&amp;L ₹</th></tr></thead><tbody>${tTab}</tbody></table></div></details>`;
+}
 function newsOverlay(sym) {
   const s = TODAY.get(sym) || {sym, name: sym};
   const k = (l, v) => v == null || v === '' ? '' : `<div><span>${l}</span><b>${v}</b></div>`;
@@ -5196,6 +5236,7 @@ function newsOverlay(sym) {
     ${grp('Momentum', `${k('Momentum', s.momS != null ? fmt(s.momS, 0) + '<small>/100</small>' : null)}${k('1M', ret(0))}${k('3M', ret(1))}${k('6M', ret(2))}${k('12-1M', ret(3))}${k('Order bonus', s.momS != null && ok(s.mom1) ? '+' + fmt(MOM_STAIR * s.momStair / 3, 1) : null)}
       ${k('Trend', s.tr ? s.tr.pass + '/' + s.tr.of : null)}`)}
     ${s.score != null || tr.length ? `<p class="no-flags">${tr.length ? '⚠ ' + esc(tr.join(' · ')) : 'No value-trap flags'}</p>` : ''}
+    ${pfTradesHtml(sym)}
     <div class="no-acts"><button type="button" class="btn primary" data-nb>Buy / Sell</button><button type="button" class="btn" data-cmp>${cmpList().includes(sym) ? 'In Compare ✓' : '+ Compare'}</button>${s.url ? `<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">Open on Screener.in ↗</a>` : ''}</div>
     <div class="no-h">News · last 7 days</div><div class="no-list"><p class="na">Loading…</p></div>`, {noFocus: true, cls: 'no-box', sheet: true});
   $('[data-nb]', w).addEventListener('click', async () => { w._close(); await pfLoad(); pfTradeForm({sym}); });
@@ -5377,7 +5418,8 @@ function pfTradeForm(x) {
     const sym = f.sym.value.trim().toUpperCase(), L = ltp(), q = +f.qty.value, p = +f.px.value || L || 0;   // empty price → LTP
     f.px.placeholder = L ? 'LTP ' + fmt(L, 2) : 'price';
     $('.ltp', w).textContent = L && !f.px.value ? 'blank = LTP' : '';
-    const h = sym ? held() : 0; $('.held', w).textContent = sym && h ? `(holding ${fmt(h, 0)})` : '';
+    const h = sym ? held() : 0, sp = sym && h ? pfSplit(Object.assign({}, pfReplay(PF.txns.filter(t => t !== x)).pos[sym])) : '';
+    $('.held', w).textContent = sym && h ? `(holding ${fmt(h, 0)}${sp ? ': ' + sp : ''})` : '';   // 2+ parts: how much of each
     const sb = w.querySelector('.seg [data-t=sell]'); sb.disabled = !(h > 0); sb.title = h > 0 ? '' : 'Nothing to sell: you hold none';
     if (t === 'sell' && !(h > 0)) { t = 'buy'; seg(); }        // can't sell what you don't hold
     if (!edit && t === 'sell' && h > 0 && (f.qty.value === '' || autoQ === f.qty.value) && f.qty.value !== String(+h.toFixed(4))) {
