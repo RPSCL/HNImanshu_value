@@ -1061,6 +1061,8 @@ def momentum_1m(px):
         close 30 days ago = PRICE_1Y_ADJ x (1 + MOM_NOW_R12 / 100)      (MOM_NOW_R12 = close 30 days ago / close 1 year ago - 1)
         1M return         = LTP / that close - 1                         (LTP = latest close, already on today's share basis)
     Only for today's snapshot: the back dates (Historical) have no 1M and keep the 3-return score."""
+    if ok(px.get("MOM_NOW_R1")):                          # fetch_prices.py writes it: last close vs the close 30 days before it
+        return round(float(px.get("MOM_NOW_R1")), 2)     # (same window as the 3M / 6M / 12-1M returns)
     ltp, p1y, r12 = px.get("LTP"), px.get("PRICE_1Y_ADJ"), px.get("MOM_NOW_R12")
     if not (ok(ltp) and ok(p1y) and ok(r12)):
         return None

@@ -417,17 +417,25 @@ def summarise(c, asof: date, with_px=False):
 		b = [x for x in adj if x[0] <= t]
 		return b[-1][1] if b and (t - b[-1][0]).days <= 10 else None
 	pct = lambda a, b: round((a / b - 1) * 100, 2) if (a and b) else None
+	# TODAY's momentum counts back from the LAST CLOSE, not from the day this job runs: a Sunday run used to measure "1 month"
+	# from Friday's close back to a date 30 days before Sunday (28 days), so the same close gave a different 1M / 3M / 6M / 12-1M
+	# return on Friday, Saturday and Sunday, and stocks fetched on different days were ranked on different windows
+	def pxc(days):                                                   # adjusted close on / before (last close − days)
+		t = last[0] - timedelta(days=days)
+		b = [x for x in adj if x[0] <= t]
+		return b[-1][1] if b and (t - b[-1][0]).days <= 10 else None
 	for k, d in [("NOW", 0)] + list(PERIODS.items()):
+		P = pxc if d == 0 else px                                    # back dates keep their fetch-day anchor (= PRICE_<k>)
 		now_p = last[1] if d == 0 else px(d)
-		row.update({f"MOM_{k}_R3": pct(now_p, px(d + 91)), f"MOM_{k}_R6": pct(now_p, px(d + 182)),
-		            f"MOM_{k}_R12": pct(px(d + 30), px(d + 365))})       # 12-1: skips the last month (short-term reversal)
+		row.update({f"MOM_{k}_R3": pct(now_p, P(d + 91)), f"MOM_{k}_R6": pct(now_p, P(d + 182)),
+		            f"MOM_{k}_R12": pct(P(d + 30), P(d + 365))})         # 12-1: skips the last month (short-term reversal)
 	# month by month (k = 1 … 12): the same three returns, for the Portfolio Builder's monthly ETF-pair check
 	for k in range(1, 13):
 		d = MONTH_DAYS[k]
 		now_p = px(d)
 		row.update({f"MOM_M{k}_R3": pct(now_p, px(d + 91)), f"MOM_M{k}_R6": pct(now_p, px(d + 182)),
 		            f"MOM_M{k}_R12": pct(px(d + 30), px(d + 365)), f"MOM_M{k}_R1": pct(now_p, px(d + 30))})
-	row["MOM_NOW_R1"] = pct(last[1], px(30))
+	row["MOM_NOW_R1"] = pct(last[1], pxc(30))                         # 1M: last close vs the close 30 days before it
 	if with_px:                                                      # the monthly price path (k = 0 … 12): every symbol (1Y adj backtest)
 		path = [last[1]] + [px(MONTH_DAYS[k]) for k in range(1, 13)]
 		row["PX_MONTHLY"] = "|".join("" if v is None else f"{v:.4f}" for v in path)
