@@ -1116,7 +1116,7 @@ function paintAdj(fund) {
     const end = PF.total[PF.total.length - 1], a = PF.dates[0], z = PF.dates[PF.dates.length - 1];
     const askBtn = lack.length ? `<div><button type="button" class="btn sm primary" id="refreshChart"${locked ? ' disabled title="The prices of an earlier request are still being prepared"' : ''}>${locked ? 'Preparing…' : 'Refresh chart'}</button></div>` : '';
     html += `<div class="cc" style="margin-bottom:14px"><div class="cch"><div><h3>${partName ? esc(partName) + ' part' : 'Portfolio value'}, day by day</h3>
-      <p class="sub">${rsK(PF.F)} on ${esc(fdate(a, true))} → ${rsK(end)} on ${esc(fdate(z, true))} · net ${pct((end / PF.F - 1) * 100)} · max drawdown ${pct(PF.mx.dd)} · average drawdown ${pct(PF.avgDD)}${PF.nifty ? ' · faint line: NIFTY 500' : ''}</p>${lack.length && !locked ? `<p class="rh">${lack.length} of ${need.length} stocks have no daily prices: drawn between re-picks. Refresh chart downloads them (3–5 min).</p>` : ''}</div>${askBtn}</div>
+      <p class="sub">${rsK(PF.F)} on ${esc(fdate(a, true))} → ${rsK(end)} on ${esc(fdate(z, true))} · net ${pct((end / PF.F - 1) * 100)} · max drawdown ${pct(PF.mx.dd)} · average drawdown ${pct(PF.avgDD)}${PF.nifty ? ' · faint line: NIFTY 500' + (PF.daily ? ' · thin yellow line (right scale): running count of days vs NIFTY 500, +1 a day at or above it (or less than ' + VS_TOL + '% behind), −1 otherwise' : '') : ''}</p>${lack.length && !locked ? `<p class="rh">${lack.length} of ${need.length} stocks have no daily prices: drawn between re-picks. Refresh chart downloads them (3–5 min).</p>` : ''}</div>${askBtn}</div>
       ${lack.length || PREP.state === 'working' || PREP.state === 'still' || PREP.state === 'failed' ? '<p class="prep" id="prep"></p>' : ''}<div class="chart" id="chPf"></div><p class="note">${esc(note)} <a href="#" data-adjtab="how">How to read this chart</a></p></div>`;
   } else html += `<p class="note">${esc(note)}</p>`;
   const dShort = d => { const t = fdate(d, true).split(' '); return t.length === 3 ? t[0] + ' ' + t[1] + ' ' + t[2].slice(2) : t.join(' '); };
@@ -1536,8 +1536,22 @@ function vsNifty(P) {
   const sd = a => { const m = a.reduce((s, v) => s + v, 0) / a.length; return Math.sqrt(a.reduce((s, v) => s + (v - m) * (v - m), 0) / (a.length - 1)); };
   return {beat, n: rp.length, pct: beat / rp.length * 100, sdP: sd(rp), sdN: sd(rn)};
 }
+/* running count of days vs NIFTY 500 (same rule as "Above Nifty daily"): +1 a day the portfolio did better, matched it or trailed
+   it by less than VS_TOL %, −1 otherwise; days when both stood still (holidays filled in) leave it where it is */
+function vsCum(P) {
+  if (!P || !P.daily || !P.nifty || P.total.length < 3) return null;
+  const c = [0];
+  for (let i = 1; i < P.total.length; i++) {
+    const a = P.total[i - 1], b = P.total[i], e = P.nifty[i - 1], d = P.nifty[i];
+    let v = c[i - 1];
+    if (a > 0 && e > 0 && num(b) && num(d)) { const x = (b / a - 1) * 100, y = (d / e - 1) * 100; if (!(x === 0 && y === 0)) v += x - y > -VS_TOL ? 1 : -1; }
+    c.push(v);
+  }
+  return c;
+}
 function pfChart(host, P) {
-  const W = Math.max(280, host.clientWidth || 700), m = {l: 58, r: 12, t: 8, b: 22}, H1 = 250, GAP = 34, H2 = 110, H = m.t + H1 + GAP + H2 + m.b, n = P.dates.length;
+  const CUM = vsCum(P);
+  const W = Math.max(280, host.clientWidth || 700), m = {l: 58, r: CUM ? 40 : 12, t: 8, b: 22}, H1 = 250, GAP = 34, H2 = 110, H = m.t + H1 + GAP + H2 + m.b, n = P.dates.length;
   if (n < 2) { host.innerHTML = '<p class="empty">No data to draw.</p>'; return; }
   const X = i => m.l + i / (n - 1) * (W - m.l - m.r);
   let lo = Math.min(P.F, ...P.total), hi = Math.max(P.F, ...P.total);
@@ -1552,6 +1566,12 @@ function pfChart(host, P) {
   tk.forEach(v => { s += `<line class="gl" x1="${m.l}" x2="${W - m.r}" y1="${Y1(v).toFixed(1)}" y2="${Y1(v).toFixed(1)}"/><text x="${m.l - 6}" y="${(Y1(v) + 3.5).toFixed(1)}" text-anchor="end">${rsC(v)}</text>`; });
   s += `<line class="z" x1="${m.l}" x2="${W - m.r}" y1="${Y1(P.F).toFixed(1)}" y2="${Y1(P.F).toFixed(1)}"/>`;
   if (P.nifty) s += `<path d="${path(P.nifty, Y1)}" fill="none" style="stroke:var(--c-bench)" stroke-opacity=".5" stroke-width="1.5" stroke-linejoin="round"/>`;
+  if (CUM) {                                                         // faint yellow: the running +1 / −1 count vs NIFTY 500, own scale on the right
+    const tk3 = niceTicks(Math.min(0, ...CUM), Math.max(1, ...CUM), 4), lo3 = tk3[0], hi3 = tk3[tk3.length - 1], Y3 = v => m.t + (1 - (v - lo3) / (hi3 - lo3)) * H1;
+    tk3.forEach(v => { s += `<text x="${W - m.r + 4}" y="${(Y3(v) + 3.5).toFixed(1)}" text-anchor="start" style="fill:#d9b26a;opacity:.75">${v > 0 ? '+' : ''}${fmt(v, 0)}</text>`; });
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y3(0).toFixed(1)}" y2="${Y3(0).toFixed(1)}" style="stroke:#d9b26a" stroke-opacity=".25" stroke-dasharray="2 4"/>`
+      + `<path d="${path(CUM, Y3)}" fill="none" style="stroke:#d9b26a" stroke-opacity=".55" stroke-width="1.1" stroke-linejoin="round"/>`;
+  }
   s += `<path d="${path(P.total, Y1)}" fill="none" style="stroke:var(--ink)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
   tk2.forEach(v => { s += `<line class="gl" x1="${m.l}" x2="${W - m.r}" y1="${Y2(v).toFixed(1)}" y2="${Y2(v).toFixed(1)}"/><text x="${m.l - 6}" y="${(Y2(v) + 3.5).toFixed(1)}" text-anchor="end">${fmt(v, dMin > -4 ? 1 : 0)}%</text>`; });
   s += `<path d="${path(P.dd, Y2)}L${X(n - 1).toFixed(1)} ${Y2(0).toFixed(1)}L${X(0).toFixed(1)} ${Y2(0).toFixed(1)}Z" style="fill:var(--dd);opacity:.13"/>`
@@ -1570,6 +1590,7 @@ function pfChart(host, P) {
     cur.setAttribute('x1', X(i)); cur.setAttribute('x2', X(i)); cur.style.display = '';
     tip.innerHTML = `<b>${esc(fdate(P.dates[i], true))}</b><div><i style="background:var(--ink)"></i>Portfolio ${rs(P.total[i])} (${pct((P.total[i] / P.F - 1) * 100)})</div>`
       + (P.nifty ? `<div><i style="background:var(--c-bench)"></i>NIFTY 500 ${rs(P.nifty[i])} (${pct((P.nifty[i] / P.F - 1) * 100)})</div>` : '')
+      + (CUM ? `<div><i style="background:#d9b26a"></i>Days vs NIFTY 500: ${CUM[i] > 0 ? '+' : ''}${CUM[i]}</div>` : '')
       + `<div><i style="background:var(--dd)"></i>Drawdown ${pct(P.dd[i])}</div>`;
     tip.style.display = ''; const tw = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(W - tw, X(i) + 12 > W - tw ? X(i) - tw - 12 : X(i) + 12)) + 'px'; tip.style.top = '6px';
   };
@@ -1831,7 +1852,7 @@ function paintBack(fund) {
     const end = PF.total[PF.total.length - 1], a = PF.dates[0], z = PF.dates[PF.dates.length - 1];
     const askBtn = lack.length ? `<div><button type="button" class="btn sm primary" id="refreshChart"${locked ? ' disabled title="The prices of an earlier request are still being prepared"' : ''}>${locked ? 'Preparing…' : 'Refresh chart'}</button></div>` : '';
     html += `<div class="cc" style="margin-bottom:14px"><div class="cch"><div><h3>${partName ? esc(partName) + ' part' : 'Portfolio value'}, day by day</h3>
-      <p class="sub">${rsK(PF.F)} on ${esc(fdate(a, true))} → ${rsK(end)} on ${esc(fdate(z, true))} · net ${pct((end / PF.F - 1) * 100)} · max drawdown ${pct(PF.mx.dd)} · average drawdown ${pct(PF.avgDD)}${PF.nifty ? ' · faint line: NIFTY 500' : ''}</p>${lack.length && !locked ? `<p class="rh">${lack.length} of ${need.length} stocks have no daily prices: drawn as straight lines. Refresh chart downloads them (3–5 min).</p>` : ''}</div>${askBtn}</div>
+      <p class="sub">${rsK(PF.F)} on ${esc(fdate(a, true))} → ${rsK(end)} on ${esc(fdate(z, true))} · net ${pct((end / PF.F - 1) * 100)} · max drawdown ${pct(PF.mx.dd)} · average drawdown ${pct(PF.avgDD)}${PF.nifty ? ' · faint line: NIFTY 500' + (PF.daily ? ' · thin yellow line (right scale): running count of days vs NIFTY 500, +1 a day at or above it (or less than ' + VS_TOL + '% behind), −1 otherwise' : '') : ''}</p>${lack.length && !locked ? `<p class="rh">${lack.length} of ${need.length} stocks have no daily prices: drawn as straight lines. Refresh chart downloads them (3–5 min).</p>` : ''}</div>${askBtn}</div>
       ${lack.length || PREP.state === 'working' || PREP.state === 'still' || PREP.state === 'failed' ? '<p class="prep" id="prep"></p>' : ''}<div class="chart" id="chPf"></div><p class="note">${esc(note)}</p></div>`;
   } else html += `<p class="note">${esc(note)}</p>`;
   const all = '<div class="bar"><span class="sp"></span><button type="button" class="btn sm" data-all="1">Expand all</button><button type="button" class="btn sm" data-all="0">Collapse all</button></div>';
